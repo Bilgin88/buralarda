@@ -1,0 +1,227 @@
+import { describe, expect, it } from 'vitest';
+import { cevir, isparkCevir, kategori, sorgu } from '../src/osm.js';
+import { yerSaati, saatBilgisi, saatDen, saatE } from '../src/saat';
+import { oneriler, vakit } from '../src/oneri';
+import { ILLER } from '../src/iller';
+import { mesafe, yuru, type Yer } from '../src/veri';
+
+const an = (s: string) => new Date(s); // yerel saat
+const saat = (h: number, m = 0) => new Date(2026, 11, 24, h, m);
+
+describe('çalışma saati', () => {
+  it('açık yer: ne zamandan beri ve ne zamana kadar', () => {
+    const s = saatBilgisi('Mo-Su 09:00-23:00', an('2026-12-24T20:18:00'));
+    expect(s.durum).toBe('acik');
+    expect(s.uzun).toBe('09.00’dan beri açık, 23.00 kapanış');
+    expect(s.kisa).toBe('23.00’e kadar açık');
+    expect(s.aralik[0].sol).toBeCloseTo(37.5);
+  });
+  it('gece yarısını geçen saat', () => {
+    const s = saatBilgisi('Mo-Su 12:00-01:00', an('2026-12-25T00:10:00'));
+    expect(s.durum).toBe('kapaniyor');
+    expect(s.kisa).toBe('50 dk sonra kapanır');
+  });
+  it('gün içinde iki vardiya', () => {
+    expect(saatBilgisi('Mo-Su 11:00-15:00,18:00-23:00', an('2026-12-24T16:00:00')).kisa).toBe('Kapalı, 18.00');
+  });
+  it('yarın açılacak yer ve pazar kapalı', () => {
+    expect(saatBilgisi('Mo-Sa 08:30-19:00', an('2026-12-24T20:00:00')).uzun).toBe('Kapalı, açılış yarın 08.30');
+    expect(saatBilgisi('Mo-Fr 09:00-18:00', an('2026-12-25T20:00:00')).kisa).toBe('Kapalı, Pazartesi 09.00');
+  });
+  it('resmî tatilde kapalı (29 Ekim)', () => {
+    expect(saatBilgisi('Mo-Su 09:00-18:00; PH off', an('2026-10-29T12:00:00')).durum).toBe('kapali');
+  });
+  it('PH içeren diğer yazımlar normal günde çalışır', () => {
+    for (const m of ['Mo-Su,PH 09:00-18:00', 'Mo-Sa 09:00-18:00; PH,Su off', 'PH,Mo-Su 09:00-18:00', 'Mo-Su 09:00-18:00; PH 10:00-14:00', 'Mo-Su 09:00-18:00; SH off'])
+      expect(saatBilgisi(m, an('2026-12-24T12:00:00')).durum, m).toBe('acik');
+  });
+  it('24 saat açık', () => expect(saatBilgisi('24/7', saat(3)).kisa).toBe('24 saat açık'));
+  it('bilinmeyen ya da bozuk saatte "açık" demez', () => {
+    expect(saatBilgisi(undefined, saat(12)).durum).toBe('bilinmiyor');
+    expect(saatBilgisi('sabahtan akşama', saat(12)).durum).toBe('bilinmiyor');
+  });
+  it('Türkçe ekler', () => {
+    expect([saat(0), saat(8), saat(20), saat(22), saat(21, 30), saat(10), saat(9)].map(saatE))
+      .toEqual(['00.00’a', '08.00’e', '20.00’ye', '22.00’ye', '21.30’a', '10.00’a', '09.00’a']);
+    expect([saat(5), saat(8), saat(12), saat(6), saat(8, 30)].map(saatDen))
+      .toEqual(['05.00’ten', '08.00’den', '12.00’den', '06.00’dan', '08.30’dan']);
+  });
+});
+
+describe('OpenStreetMap çevirisi', () => {
+  it('kategoriler', () => {
+    expect(kategori({ amenity: 'cafe', cuisine: 'waffle' })).toBe('tatli');
+    expect(kategori({ amenity: 'restaurant', cuisine: 'kebab;dessert' })).toBe('restoran');
+    expect(kategori({ shop: 'hardware' })).toBe('nalbur');
+    expect(kategori({ shop: 'vacant' })).toBeNull();
+    expect(kategori({ amenity: 'bank' })).toBeNull();
+  });
+  it('adı olmayanı, özel ve park yasağı olanı almaz', () => {
+    const y = cevir([
+      { type: 'node', id: 1, lat: 41, lon: 29, tags: { amenity: 'cafe', name: 'A', opening_hours: '24/7' } },
+      { type: 'node', id: 1, lat: 41, lon: 29, tags: { amenity: 'cafe', name: 'A' } },
+      { type: 'node', id: 2, lat: 41, lon: 29, tags: { amenity: 'cafe' } },
+      { type: 'way', id: 3, center: { lat: 41, lon: 29 }, tags: { amenity: 'parking', fee: 'no' } },
+      { type: 'way', id: 4, center: { lat: 41, lon: 29 }, tags: { amenity: 'parking', access: 'private' } },
+      { type: 'way', id: 5, center: { lat: 41, lon: 29 }, tags: { highway: 'residential', name: 'S', 'parking:both': 'lane', 'parking:both:fee': 'no' } },
+      { type: 'way', id: 6, center: { lat: 41, lon: 29 }, tags: { highway: 'residential', name: 'T', 'parking:left': 'lane', 'parking:left:restriction': 'no_parking' } }
+    ]);
+    expect(y.map((x) => x.id)).toEqual(['n1', 'w3', 'w5']);
+    expect(y[2]).toMatchObject({ kat: 'sokak', ucret: 'no' });
+  });
+  it('nokta ve bina olarak iki kez girilen dükkan bir kez görünür', () => {
+    const t = { amenity: 'cafe', name: 'Kahve' };
+    const y = cevir([
+      { type: 'node', id: 1, lat: 41, lon: 29, tags: t },
+      { type: 'way', id: 2, center: { lat: 41.0001, lon: 29 }, tags: { ...t, opening_hours: '24/7' } },
+      { type: 'node', id: 3, lat: 41.01, lon: 29, tags: t }
+    ]);
+    expect(y.map((x) => x.id)).toEqual(['w2', 'n3']);
+  });
+  it('sorgu tek satır kutu içerir', () => expect(sorgu([1, 2, 3, 4])).toContain('(1.00000,2.00000,3.00000,4.00000)'));
+  it('İSPARK: boş yer 0 ile bilinmeyen karışmaz', () => {
+    const p = isparkCevir([
+      { parkID: 1, parkName: 'X', lat: '40.99', lng: '29.02', capacity: 10, emptyCapacity: 0, isOpen: 1 },
+      { parkID: 2, parkName: 'Y', lat: '40.99', lng: '29.02', capacity: 10, emptyCapacity: null, isOpen: 0 },
+      { parkID: 3, parkName: 'Z', lat: '', lng: '' }
+    ]);
+    expect(p.map((x) => [x.bos, x.acik])).toEqual([[0, true], [null, false]]);
+  });
+});
+
+describe('öneri', () => {
+  const y = (id: string, kat: string, lat: number, s?: string) => ({ id, ad: id, kat, lat, lon: 29.02, saat: s }) as Yer;
+  it('önce bilinen açıklar, sonra muhtemel açıklar; kapalı ve uzak olan hiç', () => {
+    const l = [y('uzak', 'restoran', 41.2, '24/7'), y('b', 'restoran', 40.995, 'Mo-Su 09:00-23:00'), y('a', 'restoran', 40.991, 'Mo-Su 09:00-23:00'),
+      y('kapali', 'restoran', 40.99, 'Mo-Su 09:00-15:00'), y('belirsiz', 'restoran', 40.99), y('kafe', 'kafe', 40.99, '24/7')];
+    expect(oneriler(l, { lat: 40.99, lon: 29.02 }, saat(20)).map((x) => x.y.id)).toEqual(['a', 'b', 'kafe', 'belirsiz']);
+  });
+  it('hiçbirinin saati bilinmese de akşam öneri çıkar ve tahmin olduğu yazar', () => {
+    const l = [y('kafe', 'kafe', 40.992), y('eczane', 'eczane', 40.9905), y('kuafor', 'kuafor', 40.9905)];
+    expect(oneriler(l, { lat: 40.99, lon: 29.02 }, saat(22, 24))).toEqual([{ y: l[0], baslik: 'Muhtemelen açık' }]);
+    expect(oneriler(l, { lat: 40.99, lon: 29.02 }, saat(3))).toEqual([]);
+  });
+  it('eczane: gündüz muhtemelen açık, gece nöbet uyarısı', () => { expect(yerSaati({ kat: 'eczane' }, saat(12)).durum).toBe('muhtemel'); expect(yerSaati({ kat: 'eczane' }, saat(22)).kisa).toContain('Nöbetçi'); });
+  it('gece ve sabah başlıkları', () => { expect(vakit(22).katlar).toContain('tatli'); expect(vakit(7).katlar).toContain('firin'); });
+});
+
+it('81 il var ve hepsi Türkiye içinde', () => {
+  expect(ILLER).toHaveLength(81);
+  expect(ILLER[33].ad).toBe('İstanbul');
+  expect(ILLER.every((i) => i.lat > 35.8 && i.lat < 42.2 && i.lon > 25.6 && i.lon < 44.9)).toBe(true);
+});
+it('mesafe ve yürüyüş', () => {
+  expect(mesafe({ lat: 40.99, lon: 29.02 }, { lat: 40.999, lon: 29.02 })).toBeCloseTo(1000, -1);
+  expect(yuru(400)).toBe('yaklaşık 7 dk yürüyüş');
+});
+
+import { ortaKutu } from '../src/veri';
+it('eğik haritada yalnızca ortadaki bölge istenir', () => {
+  const k = ortaKutu([40.97, 29.0, 41.05, 29.08], { lat: 40.9875, lon: 29.0268 });
+  expect(k[2]).toBeCloseTo(40.9925); expect(k[1]).toBeCloseTo(29.0203);
+  expect(ortaKutu([40.986, 29.026, 40.989, 29.028], { lat: 40.9875, lon: 29.0268 })).toEqual([40.986, 29.026, 40.989, 29.028]);
+});
+
+import { tekrarsiz } from '../src/veri';
+import type { Yer as TamYer } from '../src/veri';
+it('iki kez işlenmiş mekan teke iner, uzaktaki şube kalır', () => {
+  const y = (id: string, lat: number, kat: string, saat?: string) => ({ id, ad: 'Deneme', kat, lat, lon: 29.02, saat }) as TamYer;
+  expect(tekrarsiz([y('n1', 40.98, 'kafe'), y('n2', 40.9801, 'restoran', '24/7'), y('n3', 40.99, 'kafe'), y('n4', 40.98, 'market')]).map((x) => x.id)).toEqual(['n2', 'n3', 'n4']);
+});
+
+import { saatTemizle } from '../src/osm.js';
+it('toplu girilmiş uydurma saatler silinir, eczanelerin ortak saati kalır', () => {
+  const kat = ['magaza', 'market', 'kuafor', 'firin'];
+  const uydurma = Array.from({ length: 100 }, (_, i) => ({ id: 'u' + i, kat: kat[i % 4], saat: 'Mo-Fr 07:00-13:30; Mo-Fr 17:00-20:00' }));
+  const eczane = Array.from({ length: 80 }, (_, i) => ({ id: 'e' + i, kat: 'eczane', saat: 'Mo-Sa 09:00-19:00' }));
+  expect(saatTemizle(uydurma).every((p) => !p.saat && p.supheli)).toBe(true);
+  expect(saatTemizle(eczane).every((p) => p.saat)).toBe(true);
+  expect(saatTemizle([{ kat: 'nalbur', saat: '24/7' }, { kat: 'yakit', saat: '24/7' }, { kat: 'kafe', saat: '24/7' }]).map((p) => !!p.saat)).toEqual([false, true, true]);
+});
+
+import { cevirOv, kategoriOv, yiginAt } from '../src/overture.js';
+import { adOzu } from '../src/ad';
+describe('Overture', () => {
+  const r = (ek = {}) => ({ id: 'a1', confidence: 0.9, operating_status: null, bbox: { xmin: 29.26, xmax: 29.26, ymin: 40.97, ymax: 40.97 }, names: { primary: 'Şok' }, addresses: [{ country: 'TR', freeform: 'X  Cd.' }], phones: ['+90'], websites: null, taxonomy: { hierarchy: ['shopping', 'food_and_beverage_store', 'grocery_store'] }, ...ek });
+  it('kategori eşler, ilgisiz işleri almaz', () => {
+    expect(kategoriOv(['food_and_drink', 'casual_eatery', 'bakery'])).toBe('firin');
+    expect(kategoriOv(['food_and_drink', 'casual_eatery', 'dessert_shop'])).toBe('tatli');
+    expect(kategoriOv(['food_and_drink', 'casual_eatery', 'cafe'])).toBe('kafe');
+    expect(kategoriOv(['food_and_drink', 'restaurant'])).toBe('restoran');
+    expect(kategoriOv(['shopping', 'specialty_store', 'pharmacy_and_drug_store', 'pharmacy'])).toBe('eczane');
+    expect(kategoriOv(['travel_and_transportation', 'fueling_station', 'gas_station'])).toBe('yakit');
+    expect(kategoriOv(['services_and_business', 'professional_service'])).toBeNull();
+  });
+  it('güveni düşük, kapanmış ve yurt dışındaki kayıt alınmaz', () => {
+    expect(cevirOv(r())).toMatchObject({ id: 'oa1', kat: 'market', g: 90, adres: 'X Cd.' });
+    expect(cevirOv(r({ confidence: 0.5 }))).toBeNull();
+    expect(cevirOv(r({ operating_status: 'permanently_closed' }))).toBeNull();
+    expect(cevirOv(r({ addresses: [{ country: 'GR' }] }))).toBeNull();
+  });
+  it('aynı noktaya yığılanlar atılır', () => expect(yiginAt([...Array(5).fill({ lat: 1, lon: 1 }), { lat: 2, lon: 2 }])).toHaveLength(1));
+  it('iki kaynaktaki aynı yer birleşir, telefon tamamlanır', () => {
+    expect(adOzu('ŞOK Market')).toBe(adOzu('Şok')); expect(adOzu('Eczane Şifa')).toBe(adOzu('Şifa Eczanesi'));
+    const s = tekrarsiz([{ id: 'n1', ad: 'Şok', kat: 'market', lat: 40.97, lon: 29.26 }, { ...cevirOv(r({ names: { primary: 'ŞOK Market' } }))! }] as TamYer[]);
+    expect(s).toHaveLength(1); expect(s[0]).toMatchObject({ id: 'n1', tel: '+90' });
+  });
+});
+
+import { geceyiKoru } from '../src/saat';
+import { zincirBul } from '../src/zincir';
+import { sokakEkle, yakinSokaklar } from '../src/sokak';
+it('zincirin ortak saati kullanılır, benzer adlı marka karışmaz', () => {
+  expect(yerSaati({ kat: 'market', ad: 'BİM' }, saat(19))).toMatchObject({ durum: 'acik', kisa: '21.00’e kadar açık', zincir: { sube: 466 } });
+  expect(yerSaati({ kat: 'market', ad: 'BİM' }, saat(22)).durum).toBe('kapali');
+  expect(yerSaati({ kat: 'market', ad: 'A101 Yenidoğan' }, saat(21, 10)).durum).toBe('kapaniyor');
+  expect(zincirBul('market', 'bimeks')).toBeUndefined(); expect(yerSaati({ kat: 'yakit', ad: 'Opet' }, saat(3)).kisa).toBe('24 saat açık');
+  expect(yerSaati({ kat: 'market', ad: 'Şok', saat: 'Mo-Su 08:00-23:00' }, saat(22, 30)).durum).toBe('kapaniyor');
+});
+it('gece yarısını geçen saat ertesi günün kuralıyla kesilmez', () => {
+  const k = 'Mo-Th 07:00-01:00; Fr-Sa 07:00-02:00; Su 07:00-01:00';
+  expect(saatBilgisi(k, an('2026-12-25T00:30:00')).durum).toBe('kapaniyor'); // perşembeyi cumaya bağlayan gece
+  expect(saatBilgisi(k, an('2026-12-25T03:00:00')).durum).toBe('kapali');
+  expect(geceyiKoru('Mo-Su 09:00-02:00; Su off')).toBe('Mo-Su 09:00-02:00; Su off');
+});
+it('yakın sokaklar uzaklığa göre gelir, yol üstü İSPARK yanındaki sokak alınmaz', () => {
+  const cizgi = (ad: string, lat: number) => ({ ad, geometri: { type: 'LineString', coordinates: [[29.26, lat], [29.264, lat]] } });
+  sokakEkle([cizgi('Uzak Sokağı', 40.975), cizgi('Yakın Sokağı', 40.9701), cizgi('Paralı Sokağı', 40.972)]);
+  const park = [{ tur: 'YOL ÜSTÜ', lat: 40.972, lon: 29.262 }] as never;
+  expect(yakinSokaklar({ lat: 40.97, lon: 29.262 }, park).map((x) => x.ad)).toEqual(['Yakın Sokağı', 'Uzak Sokağı']);
+});
+
+import { nobetCevir, nobetVakti } from '../src/nobet';
+describe('nöbetçi eczane', () => {
+  const p = { id: -5, name: 'Mineral', lat: 41.0058, lng: 29.216, coordPrecision: 'exact', dutyStart: '2026-12-24T16:00:00+00:00', dutyEnd: '2026-12-25T06:00:00+00:00', phoneE164: '+902166220289' };
+  it('nöbet süresince açık, bitince değil', () => {
+    const [y] = nobetCevir([p]);
+    expect(y).toMatchObject({ id: 'e-5', ad: 'Mineral Eczanesi', kat: 'eczane', tel: '+902166220289' });
+    expect(yerSaati(y, new Date('2026-12-24T20:10:00Z')).durum).toBe('acik');
+    expect(yerSaati(y, new Date('2026-12-25T18:00:00Z')).durum).not.toBe('acik');
+  });
+  it('saati ya da konumu kesin olmayan kayıt gösterilmez', () => expect(nobetCevir([{ ...p, dutyEnd: null }, { ...p, coordPrecision: 'district' }, { ...p, lat: null }])).toEqual([]));
+  it('haritadaki aynı eczaneyle birleşir, nöbet bilgisi kalır', () => {
+    const s = tekrarsiz([{ id: 'n1', ad: 'Eczane Mineral', kat: 'eczane', lat: 41.0065, lon: 29.2165, web: 'x.com' }, ...nobetCevir([p])] as TamYer[]);
+    expect(s).toHaveLength(1); expect(s[0].nobet).toBeTruthy(); expect(s[0].web).toBe('x.com');
+  });
+  it('gece ve pazar nöbet vaktidir', () => { expect(nobetVakti(saat(23))).toBe(true); expect(nobetVakti(saat(12))).toBe(false); expect(nobetVakti(new Date(2026, 11, 27, 12))).toBe(true); });
+});
+
+import { duzle } from '../src/ad';
+it('Türkçe harfsiz yazılan arama da bulur', () => { expect(duzle('Künefeci ŞİŞ DÖNER Iğdır')).toBe('kunefeci sis doner igdir'); });
+
+import { resmiTatil } from '../src/saat';
+describe('resmî tatil', () => {
+  const g = (y: number, a: number, d: number, s = 12) => new Date(y, a - 1, d, s);
+  it('sabit günler, dinî bayramlar ve arife', () => {
+    expect(resmiTatil(g(2027, 1, 1))).toBe('tatil'); expect(resmiTatil(g(2027, 1, 2))).toBeNull();
+    expect(resmiTatil(g(2027, 3, 8, 10))).toBeNull(); expect(resmiTatil(g(2027, 3, 8, 14))).toBe('tatil');
+    expect(resmiTatil(g(2027, 3, 9))).toBe('bayram1'); expect(resmiTatil(g(2027, 3, 11))).toBe('tatil'); expect(resmiTatil(g(2027, 3, 12))).toBeNull();
+    expect(resmiTatil(g(2027, 5, 16))).toBe('bayram1'); expect(resmiTatil(g(2028, 2, 26))).toBe('bayram1');
+  });
+  it('tatilde eczane, kayıtlı saati olsa da açık görünmez', () => {
+    expect(yerSaati({ kat: 'eczane', saat: 'Mo-Sa 09:00-19:00' }, g(2027, 1, 1)).kisa).toContain('Nöbetçi');
+    expect(yerSaati({ kat: 'kuafor' }, g(2027, 1, 1)).kisa).toBe('Genelde kapalı');
+    expect(yerSaati({ kat: 'market', ad: 'BİM' }, g(2027, 3, 9)).durum).toBe('bilinmiyor');
+    expect(nobetVakti(g(2027, 1, 1))).toBe(true);
+  });
+});
