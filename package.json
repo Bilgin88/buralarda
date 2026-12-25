@@ -6,8 +6,8 @@
   "scripts": {
     "baslat": "npm install && npm run dev",
     "dev": "vite",
-    "veri": "node scripts/overture-cek.mjs && node scripts/veri-cek.mjs",
-    "veri:isletme": "node scripts/overture-cek.mjs",
+    "veri": "node --experimental-strip-types scripts/overture-cek.mjs && node scripts/veri-cek.mjs",
+    "veri:isletme": "node --experimental-strip-types scripts/overture-cek.mjs",
     "veri:turkiye": "node --experimental-strip-types scripts/turkiye-cek.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",

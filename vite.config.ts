@@ -25,7 +25,7 @@ const veriTazele: Plugin = {
     });
     const isler = new Set<ReturnType<typeof spawn>>();
     const calistir = (ad: string) => {
-      const is = spawn(process.execPath, [fileURLToPath(new URL('./scripts/' + ad, import.meta.url))], { stdio: 'inherit' });
+      const is = spawn(process.execPath, ['--experimental-strip-types', fileURLToPath(new URL('./scripts/' + ad, import.meta.url))], { stdio: 'inherit' });
       isler.add(is); is.on('close', () => isler.delete(is));
     };
     sunucu.httpServer?.once('close', () => isler.forEach((i) => i.kill()));

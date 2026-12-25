@@ -21,6 +21,9 @@ interface Ozellik {
   konum: Nokta | null;
   araba: Nokta | null;
   hedef: Hedef;
+  /** Yeni yer eklerken sürüklenebilen iğne */
+  isaret: Nokta | null;
+  onIsaret: (n: Nokta) => void;
   /** Değiştiğinde numaralı yerlerin tümü ekrana sığdırılır. */
   sigdir: string;
   gece: boolean;
@@ -140,6 +143,7 @@ export function Harita(o: Ozellik) {
       });
       m.on('load', () => bildir());
       m.on('moveend', bildir);
+      m.on('click', (e) => { if (son.current.isaret) son.current.onIsaret({ lat: e.lngLat.lat, lon: e.lngLat.lng }); });
       for (const k of ['nokta', 'baloncuk', 'baloncuk2']) m.on('click', k, (e) => { const f = e.features?.[0]; if (f) son.current.onSec(String(f.properties.id)); });
       m.on('click', 'kume', async (e) => {
         const f = e.features?.[0];
@@ -245,6 +249,14 @@ export function Harita(o: Ozellik) {
     const mk = new Marker({ element: e, anchor: 'bottom' }).setLngLat([o.araba.lon, o.araba.lat]).addTo(m);
     return () => { mk.remove(); };
   }, [o.araba, hazir]);
+
+  useEffect(() => {
+    const m = harita.current;
+    if (!m || !hazir || !o.isaret) return;
+    const mk = new Marker({ element: el('isaret-pin'), anchor: 'bottom', draggable: true }).setLngLat([o.isaret.lon, o.isaret.lat]).addTo(m);
+    mk.on('dragend', () => { const n = mk.getLngLat(); son.current.onIsaret({ lat: n.lat, lon: n.lng }); });
+    return () => { mk.remove(); };
+  }, [o.isaret, hazir]);
 
   const ilkHedef = useRef(o.hedef.sira);
   useEffect(() => {

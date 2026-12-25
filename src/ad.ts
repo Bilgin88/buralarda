@@ -8,7 +8,8 @@ const ozler = new Map<string, string>();
 export const adOzu = (ad: string) => {
   let s = ozler.get(ad);
   if (s === undefined) {
-    const t = duzle(ad).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    // "MM Migros", "MMM Migros" ve "5M Migros" aynı şubenin farklı yazımlarıdır.
+    const t = duzle(ad).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/^(m{1,3}|[1-5]m) (?=migros)/, '');
     const oz = t.replace(GENEL, '').replace(/\s+/g, '');
     if (ozler.size > 60_000) ozler.clear();
     ozler.set(ad, (s = oz.length >= 2 ? oz : t.replace(/\s+/g, '')));

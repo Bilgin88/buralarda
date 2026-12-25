@@ -4,8 +4,9 @@ import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promise
 import { asyncBufferFromUrl, compressors, parquetMetadataAsync, parquetReadObjects } from './parquet.mjs';
 import { BOLME, EN_AZ_ARAMA, EN_AZ_GUVEN, ESKI_AY, cevirOv, kacAy, karoNo, yiginAt } from '../src/overture.js';
 import { KARO } from '../src/osm.js';
+import { zincirCek, zincirDenetci } from './zincir.mjs';
 
-const BICIM = 3; // çeviri kuralları değişince artırılır
+const BICIM = 4; // çeviri kuralları değişince artırılır
 const S3 = 'https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com/';
 const hedef = new URL('../public/data-o/', import.meta.url);
 const TURKIYE = [25.6, 35.8, 44.9, 42.2], ISTANBUL = [27.95, 40.79, 29.97, 41.61];
@@ -18,7 +19,10 @@ const oku = async (ad) => { try { return JSON.parse(await readFile(new URL(ad, h
 const surum = await dene(async () => { const y = await fetch('https://stac.overturemaps.org/catalog.json'); if (!y.ok) throw new Error('STAC ' + y.status); return (await y.json()).latest; });
 if (!/^\d{4}-\d\d-\d\d\.\d+$/.test(surum || '')) throw new Error('Overture sürümü okunamadı');
 const eski = await oku('dizin.json');
-if (eski?.surum === surum && eski.bicim === BICIM && eski.tum) { console.log(`İşletmeler güncel (Overture ${surum}).`); process.exit(0); }
+const zincir = await zincirCek(await oku('zincir.json'));
+const denet = zincirDenetci(zincir), subeler = Object.values(zincir.zincir).flat();
+console.log(`Zincirlerin resmî listeleri (${zincir.tur}): ${subeler.length} şube. ` + Object.entries(zincir.zincir).map(([a, l]) => `${a.replace('_tr', '')} ${l.length}`).join(', '));
+if (eski?.surum === surum && eski.bicim === BICIM && eski.tum && eski.zincir === zincir.tur) { console.log(`İşletmeler güncel (Overture ${surum}).`); process.exit(0); }
 
 const liste = await dene(async () => { const y = await fetch(`${S3}?list-type=2&prefix=release/${surum}/theme=places/type=place/`); if (!y.ok) throw new Error('S3 ' + y.status); return y.text(); });
 const dosyalar = [...liste.matchAll(/<Key>([^<]+\.parquet)<\/Key>[\s\S]*?<Size>(\d+)<\/Size>/g)].map((m) => ({ url: S3 + m[1], boy: +m[2] }));
@@ -41,7 +45,9 @@ const KOLON = ['id', 'bbox', 'names', 'confidence', 'taxonomy', 'operating_statu
 const yaz = async (kl, ad, v) => writeFile(new URL(ad, kl), JSON.stringify(v));
 async function hazirla(kutu, tum) {
   const is = gruplar.filter((g) => kesisir(g.k, kutu)), karolar = new Map(), zayif = new Map();
-  let biten = 0, ham = 0;
+  let biten = 0, ham = 0, tekrar = 0, listedeYok = 0;
+  const koy = (m, p) => { const a = karoNo(p).join('_'); if (!m.has(a)) m.set(a, []); m.get(a).push(p); };
+  for (const y of subeler) if (y.lon >= kutu[0] && y.lon <= kutu[2] && y.lat >= kutu[1] && y.lat <= kutu[3]) koy(karolar, y);
   const isci = async () => {
     for (let g; (g = is.pop());) {
       const l = await dene(() => parquetReadObjects({ file: g.d.dosya, metadata: g.d.meta, compressors, rowStart: g.bas, rowEnd: g.son, columns: KOLON }));
@@ -51,18 +57,21 @@ async function hazirla(kutu, tum) {
         ham++;
         const p = cevirOv(r, EN_AZ_ARAMA);
         if (!p) continue;
-        const ad = karoNo(p).join('_'), m = r.confidence >= EN_AZ_GUVEN && kacAy(p.z) <= ESKI_AY ? karolar : zayif;
-        if (!m.has(ad)) m.set(ad, []);
-        m.get(ad).push(p);
+        // Zincirin kendi listesi varsa o esas alınır: listede olan tekrar, listede olmayan şube kapanmış olabilir.
+        const d = denet(p);
+        if (d === 'ayni') { tekrar++; continue; }
+        if (d === 'yok') { listedeYok++; p.g = Math.min(p.g, 45); }
+        const m = d !== 'yok' && r.confidence >= EN_AZ_GUVEN && kacAy(p.z) <= ESKI_AY ? karolar : zayif;
+        koy(m, p);
       }
       if (++biten % 10 === 0) console.log(`İşletmeler: ${biten}/${biten + is.length} parça`);
     }
   };
   await Promise.all([isci(), isci(), isci(), isci()]);
   // Her sürüm kendi klasörüne yazılır; dizin en son değişir, site hiçbir an yarım veri görmez.
-  const klasor = `${surum}-${BICIM}-${tum ? 'tr' : 'ist'}`, yeni = new URL(klasor + '/', hedef);
+  const klasor = `${surum}-${BICIM}-${tum ? 'tr' : 'ist'}-${zincir.tur || 'yok'}`, yeni = new URL(klasor + '/', hedef);
   await rm(yeni, { recursive: true, force: true }); await mkdir(yeni, { recursive: true });
-  const dizin = { surum, klasor, bicim: BICIM, tum, zaman: surum.slice(0, 10), kutu, karolar: {}, zayif: {} };
+  const dizin = { surum, klasor, bicim: BICIM, zincir: zincir.tur, tum, zaman: surum.slice(0, 10), kutu, karolar: {}, zayif: {} };
   let toplam = 0;
   for (const [ad, h] of karolar) {
     const l = yiginAt(h);
@@ -87,10 +96,11 @@ async function hazirla(kutu, tum) {
     const once = Object.values(eski.karolar).flat().reduce((a, c) => a + c, 0);
     if (eski.bicim === BICIM && toplam < once * 0.8) throw new Error(`İşletme sayısı çok azaldı: ${once} → ${toplam}`);
   }
+  await yaz(hedef, 'zincir.json', zincir);
   await yaz(hedef, 'dizin.yeni', dizin);
   await rename(new URL('dizin.yeni', hedef), new URL('dizin.json', hedef));
-  for (const a of await readdir(hedef)) if (a !== klasor && a !== 'dizin.json') await rm(new URL(a, hedef), { recursive: true, force: true }).catch(() => {});
-  console.log(`${tum ? 'Türkiye' : 'İstanbul'}: ${toplam} işletme hazır (${ham} kayıttan), ayrıca ${zayifToplam} doğrulanmamış kayıt yalnızca aramada.`);
+  for (const a of await readdir(hedef)) if (a !== klasor && a !== 'dizin.json' && a !== 'zincir.json') await rm(new URL(a, hedef), { recursive: true, force: true }).catch(() => {});
+  console.log(`${tum ? 'Türkiye' : 'İstanbul'}: ${toplam} işletme hazır (${ham} kayıttan), ayrıca ${zayifToplam} doğrulanmamış kayıt yalnızca aramada. Resmî listesi olan zincirlerde ${tekrar} tekrar atıldı, ${listedeYok} kayıt listede yok.`);
 }
 if (!eski && !process.env.CI) await hazirla(ISTANBUL, false); // ilk açılışta önce İstanbul hemen görünsün
 await hazirla(TURKIYE, true);

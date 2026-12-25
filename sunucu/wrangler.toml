@@ -10,3 +10,8 @@ preview_urls = false
 binding = "DB"
 database_name = "buralarda"
 database_id = "34c78f57-a409-4365-bb8b-5ea6289bb494"
+
+[observability]
+enabled = true
+[observability.logs]
+invocation_logs = false

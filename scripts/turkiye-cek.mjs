@@ -11,6 +11,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { AMENITY, KARO, SURUM, cevir, isparkCevir } from '../src/osm.js';
 import { ILLER } from '../src/iller.ts';
+import { zincirDenetci } from './zincir.mjs';
 
 const ADRES = 'https://download.geofabrik.de/europe/turkey-latest.osm.pbf';
 const veri = new URL('../public/data/', import.meta.url), yeni = new URL('../public/data-yeni/', import.meta.url);
@@ -67,8 +68,11 @@ await rm(yeni, { recursive: true, force: true });
 await mkdir(new URL('k/', yeni), { recursive: true });
 const dizin = { surum: SURUM, tum: true, zaman: new Date().toISOString(), karolar: {}, bloklar: {} };
 let toplam = 0;
+// Resmî şube listesi olan zincirlerde o liste esastır (overture-cek.mjs hazırlar).
+let denet = () => null;
+try { denet = zincirDenetci(JSON.parse(await readFile(new URL('../public/data-o/zincir.json', import.meta.url), 'utf8'))); } catch { /* liste yoksa denetlenmez */ }
 for (const [ad, l] of karolar) {
-  const yerler = cevir(l);
+  const yerler = cevir(l).flatMap((y) => { const d = denet(y); return d === 'ayni' ? [] : d === 'yok' ? [{ ...y, listedeYok: 1 }] : [y]; });
   if (!yerler.length) continue;
   await writeFile(new URL(`k/${ad}.json`, yeni), JSON.stringify(yerler));
   dizin.karolar[ad] = yerler.length; toplam += yerler.length;

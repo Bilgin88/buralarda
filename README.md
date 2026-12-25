@@ -47,6 +47,8 @@ Derleme komutu `npm run veri; npm run build`, çıktı klasörü `dist`. Ücrets
 |---|---|---|
 | İşletmeler (tüm Türkiye) | Overture Maps (CDLA-Permissive 2.0) | Güven puanı 60'ın altındakiler alınmaz |
 | Çalışma saatleri, sokak parkı, otoparklar | OpenStreetMap (ODbL) | Kaynak yazısı haritada kalmalı |
+| Zincir şubeleri | AllThePlaces (CC0) | Zincirlerin kendi listeleri, haftalık; saat ve telefon içerir |
+| Eklenen ve kapanan yerler | Kullanıcı bildirimleri | `sunucu/` klasörü: Cloudflare Worker + D1 |
 | Nöbetçi eczaneler | Eczane Adresi (CC BY 4.0), yedeği teknikzeka.net | Asıl kaynak e-Devlet / TİTCK |
 | İSPARK doluluğu | İBB Açık Veri | Tarayıcı engellerse günlük dosya kullanılır, ekranda "Canlı değil" yazar |
 | Harita | OpenFreeMap, yedeği VersaTiles | Anahtar istemez |

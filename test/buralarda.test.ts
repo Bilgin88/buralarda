@@ -264,3 +264,20 @@ describe('güncellik', () => {
     expect(tarifeAyir('0-1 Saat : 110,00;Tam Gün : 370,50')).toEqual([['0-1 Saat', '110 TL'], ['Tam Gün', '370,50 TL']]); expect(tarifeAyir(null)).toEqual([]);
   });
 });
+
+import { saatDuzelt, subeCevir, zincirDenetci } from '../scripts/zincir.mjs';
+import { herkesIcinKapali } from '../src/ortak';
+describe('zincirlerin resmî listesi ve bildirimler', () => {
+  const f = (ref: string, lat: number, ek = {}) => ({ geometry: { type: 'Point', coordinates: [29.2331, lat] }, properties: { ref, shop: 'supermarket', brand: 'Migros Jet', 'addr:country': 'TR', 'addr:street_address': 'Atatürk Cd. No:232A', phone: '+90 850 282 5229', opening_hours: 'Mo-Fr,Su 08:30-21:30', ...ek } });
+  it('şube okunur, düşen cumartesi düzeltilir', () => {
+    const [y] = subeCevir('migros_tr', [f('7', 41.0087), f('8', 41.1, { end_date: '2026-01-01' })], '2026-12');
+    expect(y).toMatchObject({ id: 'zmigros-7', ad: 'Migros Jet', kat: 'market', saat: 'Mo-Su 08:30-21:30', adres: 'Atatürk Cd. No:232A', z: '2026-12' });
+    expect(saatDuzelt('migros_tr', 'Mo 08:30-23:00; Tu 08:30-20:00; Su 09:00-22:00')).toBeUndefined(); expect(saatDuzelt('gratis_tr', 'Mo-Fr 09:00-21:00')).toBe('Mo-Fr 09:00-21:00');
+  });
+  it('listede olan tekrar, olmayan şüpheli sayılır', () => {
+    const d = zincirDenetci({ zincir: { migros_tr: subeCevir('migros_tr', Array.from({ length: 20 }, (_, i) => f(String(i), 41 + i * 0.02)), '2026-12') } });
+    const y = (ad: string, lat: number) => ({ ad, kat: 'market', lat, lon: 29.2331 });
+    expect(d(y('MM MİGROS', 41.001))).toBe('ayni'); expect(d(y('Migros', 41.01))).toBe('yok'); expect(d(y('Şok', 41.01))).toBeNull(); expect(d(y('Çamlık Market', 41))).toBeNull();
+  });
+  it('kapandı eşiği', () => { expect(herkesIcinKapali('o1', [2, 0])).toBe(false); expect(herkesIcinKapali('o1', [3, 0])).toBe(true); expect(herkesIcinKapali('o1', [4, 2])).toBe(false); expect(herkesIcinKapali('u1', [2, 0])).toBe(true); expect(herkesIcinKapali('o1', undefined)).toBe(false); });
+});

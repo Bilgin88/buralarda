@@ -10,6 +10,8 @@ export interface Yer {
   disari?: string; iceri?: string; wc?: string; engelli?: string; kontrol?: string; ucret?: string; kapasite?: string; musteri?: number; supheli?: number;
   /** Overture güven puanı (0-100); yalnızca Overture kayıtlarında bulunur. 60'ın altı doğrulanmamıştır. */
   g?: number;
+  /** Zincirin kendi şube listesinde bulunmayan OpenStreetMap kaydı */
+  listedeYok?: number;
   /** Kaynaktaki son güncelleme, "2026-12" */
   z?: string;
   /** Nöbetçi eczanenin nöbet başlangıcı ve bitişi (ms) */
@@ -107,11 +109,11 @@ export async function hazirVeri(kutu: Kutu): Promise<Yer[]> {
 const turDuzelt = (y: Yer): Yer =>
   (y.kat === 'kafe' || y.kat === 'restoran') && /waff?le/i.test(y.ad) && !/pizza|pilav|burger|kebap|döner|köfte|sushi|restoran|restaurant/i.test(y.ad) ? { ...y, kat: 'tatli' } : y;
 /** Kaynağın gerçekten var olduğundan emin olmadığı yer: haritada durmaz, yalnızca aranınca çıkar. */
-export const dogrulanmadi = (y: Yer) => (y.g !== undefined ? y.g < 60 || kacAy(y.z) > 18 : ESKIR.includes(y.kat) && kacAy(y.z) > 72);
+export const dogrulanmadi = (y: Yer) => y.id[0] === 'u' || !!y.listedeYok || (y.g !== undefined ? y.g < 60 || kacAy(y.z) > 18 : ESKIR.includes(y.kat) && kacAy(y.z) > 72);
 /** Kaynağında çok uzun süredir dokunulmamış OpenStreetMap dükkanı kapanmış olabilir. */
 const ESKIR: Kat[] = ['restoran', 'tatli', 'kafe', 'firin', 'kuafor', 'nalbur', 'magaza', 'market'];
 /** Haritada durmayacak kadar zayıf; yalnızca aranınca çıkar. */
-export const yalnizArama = (y: Yer) => y.g !== undefined && (y.g < 50 || kacAy(y.z) > 18);
+export const yalnizArama = (y: Yer) => !!y.listedeYok || y.g !== undefined && (y.g < 50 || kacAy(y.z) > 18);
 const AYLAR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 export const ayYaz = (z: string) => `${AYLAR[+z.slice(5, 7) - 1]} ${z.slice(0, 4)}`;
 export { kacAy };
@@ -260,8 +262,10 @@ export const yuru = (m: number) => {
 export const yuruKisa = (m: number) => yuru(m).replace('yaklaşık ', '');
 export const yolTarifi = (n: Nokta, yuruyerek = true) =>
   `https://www.google.com/maps/dir/?api=1&destination=${n.lat},${n.lon}&travelmode=${yuruyerek ? 'walking' : 'driving'}`;
-export const googleYorum = (y: Yer) =>
-  `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${y.ad} ${y.lat},${y.lon}`)}`;
+/** Ad aranır, konum yalnızca haritanın ortasıdır. Adla koordinat aynı metinde yazılırsa iPhone'daki uygulama "sonuç yok" der. */
+export const googleAra = (metin: string, n: Nokta, zoom: number) =>
+  `https://www.google.com/maps?q=${encodeURIComponent(metin)}&ll=${n.lat.toFixed(5)},${n.lon.toFixed(5)}&z=${zoom}`;
+export const googleYorum = (y: Yer) => googleAra(y.ad, y, 17);
 export const osmAdres = (id: string) =>
   `https://www.openstreetmap.org/${{ n: 'node', w: 'way', r: 'relation' }[id[0]]}/${id.slice(1)}`;
 
@@ -288,7 +292,7 @@ const YEME: Kat[] = ['restoran', 'kafe', 'tatli', 'firin'];
  */
 export function tekrarsiz(l: Yer[]): Yer[] {
   const ada = new Map<string, Yer[]>(), at = new Set<string>(), ek = new Map<string, Yer>();
-  const puan = (y: Yer) => (y.nobet ? 500 : 0) + (y.g === undefined ? 200 : y.g) + (y.saat ? 50 : 0);
+  const puan = (y: Yer) => (y.nobet ? 500 : 0) + (y.id[0] === 'z' ? 300 : y.id[0] === 'u' ? 10 : 0) + (y.id[0] === 'u' ? 0 : y.g === undefined ? 200 : y.g) + (y.saat ? 50 : 0);
   for (const y of [...l].sort((a, b) => puan(b) - puan(a))) {
     if (y.kat === 'sokak' || y.kat === 'otopark' || y.kat === 'tuvalet' || y.kat === 'sarj') continue;
     const k = (YEME.includes(y.kat) ? 'yeme' : y.kat) + adOzu(y.ad), ayni = ada.get(k);
