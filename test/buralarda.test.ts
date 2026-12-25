@@ -225,3 +225,21 @@ describe('resmî tatil', () => {
     expect(nobetVakti(g(2027, 1, 1))).toBe(true);
   });
 });
+
+import { aramaPuani, aramaSuz, birHarf, kelimeler } from '../src/ara';
+import { EN_AZ_ARAMA } from '../src/overture.js';
+describe('arama', () => {
+  const y = (ad: string, kat: string, ek = {}) => ({ id: ad, ad, kat, lat: 41, lon: 29.2, ...ek }) as TamYer;
+  const l = [y('Always Waffle', 'tatli'), y('AlwaysWaffleSultanbeyli', 'tatli', { g: 22 }), y('Helvacı Ali', 'tatli'), y('Gaziantep Baklava', 'tatli'), y('Elite Kumpir', 'kafe', { mutfak: 'waffle' }), y('Köşe Kasap', 'market', { tur: 'butcher' }), y('Şok', 'market'), y('Shell', 'yakit'), y('Uğrak Eczanesi', 'eczane')];
+  const bul = (t: string) => aramaSuz(l, (x) => x, kelimeler(t)).map((x) => x.ad);
+  it('waffle araması yalnızca waffle satan yerleri bulur, bütün tatlıcıları değil', () => expect(bul('waffle')).toEqual(['Always Waffle', 'AlwaysWaffleSultanbeyli', 'Elite Kumpir']));
+  it('bitişik ve ayrı yazım aynı yeri bulur', () => { expect(bul('always waffle')).toHaveLength(2); expect(bul('ALWAYSWAFFLE')).toHaveLength(2); });
+  it('yanlış yazım hoş görülür', () => { for (const t of ['wafle', 'vafle', 'waffel', 'allways waffle']) expect(bul(t)).toContain('Always Waffle'); expect(bul('eczanne')).toEqual(['Uğrak Eczanesi']); });
+  it('tür ve gündelik karşılıklar', () => { expect(bul('tatlı')).toHaveLength(4); expect(bul('kasap')).toEqual(['Köşe Kasap']); expect(bul('benzin')).toEqual(['Shell']); expect(bul('sok')).toEqual(['Şok']); expect(bul('zzzz')).toEqual([]); });
+  it('adında geçen, türünden önce gelir', () => { expect(aramaPuani(l[0], ['waffle'])).toBe(0); expect(aramaPuani(l[4], ['waffle'])).toBe(1); expect(birHarf('waffle', 'wafle')).toBe(true); expect(birHarf('waffle', 'kebap')).toBe(false); });
+  it('düşük güvenli kayıt yalnızca arama sınırıyla alınır', () => {
+    const r = { id: 'z', bbox: { xmin: 29.25, xmax: 29.25, ymin: 40.98, ymax: 40.98 }, names: { primary: 'AlwaysWaffleSultanbeyli' }, confidence: 0.22, taxonomy: { hierarchy: ['food_and_drink', 'casual_eatery', 'dessert_shop'] } };
+    expect(cevirOv(r)).toBeNull(); expect(cevirOv(r, EN_AZ_ARAMA)).toMatchObject({ kat: 'tatli', g: 22 });
+    expect(kategoriOv(['services_and_business', 'event_or_party_service', 'caterer'], 'Waffle Works')).toBe('restoran');
+  });
+});

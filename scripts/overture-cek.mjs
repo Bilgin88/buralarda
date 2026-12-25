@@ -2,10 +2,10 @@
 // Çalıştırmak için: npm run veri:isletme
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { asyncBufferFromUrl, compressors, parquetMetadataAsync, parquetReadObjects } from './parquet.mjs';
-import { BOLME, cevirOv, karoNo, yiginAt } from '../src/overture.js';
+import { BOLME, EN_AZ_ARAMA, EN_AZ_GUVEN, cevirOv, karoNo, yiginAt } from '../src/overture.js';
 import { KARO } from '../src/osm.js';
 
-const BICIM = 1; // çeviri kuralları değişince artırılır
+const BICIM = 2; // çeviri kuralları değişince artırılır
 const S3 = 'https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com/';
 const hedef = new URL('../public/data-o/', import.meta.url);
 const TURKIYE = [25.6, 35.8, 44.9, 42.2], ISTANBUL = [27.95, 40.79, 29.97, 41.61];
@@ -40,7 +40,7 @@ const KOLON = ['id', 'bbox', 'names', 'confidence', 'taxonomy', 'operating_statu
 
 const yaz = async (kl, ad, v) => writeFile(new URL(ad, kl), JSON.stringify(v));
 async function hazirla(kutu, tum) {
-  const is = gruplar.filter((g) => kesisir(g.k, kutu)), karolar = new Map();
+  const is = gruplar.filter((g) => kesisir(g.k, kutu)), karolar = new Map(), zayif = new Map();
   let biten = 0, ham = 0;
   const isci = async () => {
     for (let g; (g = is.pop());) {
@@ -49,11 +49,11 @@ async function hazirla(kutu, tum) {
         const { xmin: x, ymin: y } = r.bbox;
         if (x < kutu[0] || x > kutu[2] || y < kutu[1] || y > kutu[3]) continue;
         ham++;
-        const p = cevirOv(r);
+        const p = cevirOv(r, EN_AZ_ARAMA);
         if (!p) continue;
-        const ad = karoNo(p).join('_');
-        if (!karolar.has(ad)) karolar.set(ad, []);
-        karolar.get(ad).push(p);
+        const ad = karoNo(p).join('_'), m = r.confidence >= EN_AZ_GUVEN ? karolar : zayif;
+        if (!m.has(ad)) m.set(ad, []);
+        m.get(ad).push(p);
       }
       if (++biten % 10 === 0) console.log(`İşletmeler: ${biten}/${biten + is.length} parça`);
     }
@@ -62,7 +62,7 @@ async function hazirla(kutu, tum) {
   // Her sürüm kendi klasörüne yazılır; dizin en son değişir, site hiçbir an yarım veri görmez.
   const klasor = `${surum}-${BICIM}-${tum ? 'tr' : 'ist'}`, yeni = new URL(klasor + '/', hedef);
   await rm(yeni, { recursive: true, force: true }); await mkdir(yeni, { recursive: true });
-  const dizin = { surum, klasor, bicim: BICIM, tum, zaman: surum.slice(0, 10), kutu, karolar: {} };
+  const dizin = { surum, klasor, bicim: BICIM, tum, zaman: surum.slice(0, 10), kutu, karolar: {}, zayif: {} };
   let toplam = 0;
   for (const [ad, h] of karolar) {
     const l = yiginAt(h);
@@ -74,6 +74,14 @@ async function hazirla(kutu, tum) {
     for (let i = 0; i < 4; i++) await yaz(yeni, `${ad}_${i}.json`, d[i]);
     dizin.karolar[ad] = d.map((x) => x.length);
   }
+  // Doğrulanmamış kayıtlar ayrı dosyada durur, yalnızca aramada okunur.
+  let zayifToplam = 0;
+  for (const [ad, h] of zayif) {
+    const l = yiginAt(h);
+    if (!l.length) continue;
+    zayifToplam += l.length; dizin.zayif[ad] = l.length;
+    await yaz(yeni, `z_${ad}.json`, l);
+  }
   if (toplam < (tum ? 200_000 : 30_000)) throw new Error(`Beklenenden az işletme: ${toplam}`);
   if (tum && eski?.tum) {
     const once = Object.values(eski.karolar).flat().reduce((a, c) => a + c, 0);
@@ -82,7 +90,7 @@ async function hazirla(kutu, tum) {
   await yaz(hedef, 'dizin.yeni', dizin);
   await rename(new URL('dizin.yeni', hedef), new URL('dizin.json', hedef));
   for (const a of await readdir(hedef)) if (a !== klasor && a !== 'dizin.json') await rm(new URL(a, hedef), { recursive: true, force: true }).catch(() => {});
-  console.log(`${tum ? 'Türkiye' : 'İstanbul'}: ${toplam} işletme hazır (${ham} kayıttan).`);
+  console.log(`${tum ? 'Türkiye' : 'İstanbul'}: ${toplam} işletme hazır (${ham} kayıttan), ayrıca ${zayifToplam} doğrulanmamış kayıt yalnızca aramada.`);
 }
 if (!eski && !process.env.CI) await hazirla(ISTANBUL, false); // ilk açılışta önce İstanbul hemen görünsün
 await hazirla(TURKIYE, true);

@@ -219,11 +219,13 @@ export function Harita(o: Ozellik) {
   useEffect(() => {
     const m = harita.current;
     if (!m || !hazir || !o.sigdir) return;
-    const l = [...son.current.numaralar, ...(son.current.konum ? [son.current.konum] : [])];
+    const aramada = o.sigdir.startsWith('yakin|ara');
+    // Aramada en yakın 8 sonuç kadraja alınır; uzaktakiler haritayı fazla küçültmesin.
+    const l = [...(aramada ? son.current.numaralar.slice(0, 8) : son.current.numaralar), ...(son.current.konum ? [son.current.konum] : [])];
     if (l.length < 2) return;
     const lon = l.map((n) => n.lon), lat = l.map((n) => n.lat), dar = window.innerWidth < 860;
     m.fitBounds([[Math.min(...lon), Math.min(...lat)], [Math.max(...lon), Math.max(...lat)]], {
-      padding: dar ? { top: 170, bottom: window.innerHeight * 0.56 + 20, left: 45, right: 45 } : { top: 130, bottom: 60, left: 430, right: 470 },
+      padding: dar && aramada ? { top: 100 + window.innerHeight * 0.44, bottom: 60, left: 45, right: 45 } : dar ? { top: 170, bottom: window.innerHeight * 0.56 + 20, left: 45, right: 45 } : { top: 130, bottom: 60, left: 430, right: 470 },
       maxZoom: 18.5, pitch: 35, bearing: m.getBearing(), duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 900
     });
   }, [o.sigdir, hazir]);

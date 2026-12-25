@@ -56,6 +56,6 @@ export const yerTuru = (kat: Kat, tur?: string) => (tur && DUKKAN[tur]) || KAT[k
 
 /** Aramada kabul edilen gündelik karşılıklar */
 export const ES_ANLAM: Partial<Record<Kat, string>> = {
-  kuafor: 'berber saç', yakit: 'benzin benzinlik mazot motorin lpg petrol', sarj: 'elektrikli araç şarj', market: 'bakkal manav kasap', tuvalet: 'wc lavabo',
-  kafe: 'kahve kahveci çay', firin: 'ekmek pastane börek', nalbur: 'hırdavat boya yapı', eczane: 'ilaç', restoran: 'yemek lokanta', tatli: 'tatlıcı pastane', magaza: 'dükkan'
+  kuafor: 'berber saç', yakit: 'benzin benzinlik mazot motorin lpg petrol', sarj: 'elektrikli araç şarj', market: 'bakkal', tuvalet: 'wc lavabo',
+  kafe: 'kahve kahveci çay', firin: 'ekmek pastane', nalbur: 'hırdavat boya yapı', eczane: 'ilaç', restoran: 'yemek lokanta', tatli: 'tatlıcı pastane dessert', magaza: 'dükkan'
 };

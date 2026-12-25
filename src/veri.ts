@@ -7,7 +7,7 @@ export interface Yer {
   id: string; ad: string; kat: Kat; lat: number; lon: number;
   saat?: string; tel?: string; web?: string; adres?: string; mutfak?: string; tur?: string; beri?: string;
   disari?: string; iceri?: string; wc?: string; engelli?: string; kontrol?: string; ucret?: string; kapasite?: string; musteri?: number; supheli?: number;
-  /** Overture güven puanı (0-100); yalnızca Overture kayıtlarında bulunur. */
+  /** Overture güven puanı (0-100); yalnızca Overture kayıtlarında bulunur. 60'ın altı doğrulanmamıştır. */
   g?: number;
   /** Nöbetçi eczanenin nöbet başlangıcı ve bitişi (ms) */
   nobet?: [number, number];
@@ -59,19 +59,22 @@ export const veriTarihi = () => dizin?.zaman || Object.values(dizin?.bloklar || 
 /** Hazır dosyası olmayan ve henüz indirilmemiş bölge var mı? Varsa canlı sunucuya sormak gerekir. */
 export const canliGerek = (kutu: Kutu) => eksikler(kutu).some((h) => karoSayi(karoAdi(h)) === undefined);
 
-interface DizinO { klasor: string; tum: boolean; zaman: string; kutu: Kutu; karolar: Record<string, number | number[]> }
+interface DizinO { zayif?: Record<string, number>; klasor: string; tum: boolean; zaman: string; kutu: Kutu; karolar: Record<string, number | number[]> }
 let dizinO: DizinO | null = null, dizinOZamani = 0, dizinOIstek: Promise<void> | null = null;
 const yuklenenO = new Set<string>();
 /** Overture işletme dosyaları bu noktayı kapsıyor mu? */
 export const isletmeVar = (n: Nokta) => !!dizinO && n.lon >= dizinO.kutu[0] && n.lat >= dizinO.kutu[1] && n.lon <= dizinO.kutu[2] && n.lat <= dizinO.kutu[3];
 
-async function isletmeVerisi(kutu: Kutu): Promise<Yer[]> {
+async function dizinOHazir() {
   if (!dizinO?.tum && Date.now() - dizinOZamani > 20_000) {
     dizinOZamani = Date.now();
     dizinOIstek = dizinOku('data-o/dizin.json').then((j) => { if (j?.klasor) dizinO = j; });
   }
   await dizinOIstek; // aynı anda gelen ikinci istek de dizini bekler, yoksa "veri yok" sanıp dış sunucuya gider
-  if (!dizinO) return [];
+  return dizinO;
+}
+async function isletmeVerisi(kutu: Kutu): Promise<Yer[]> {
+  if (!(await dizinOHazir()) || !dizinO) return [];
   const { klasor, karolar } = dizinO, dosyalar = new Map<string, string[]>();
   for (const h of hucreler(kutu)) {
     const a = karoAdi(h), n = karolar[a], [ky, kx] = a.split('_').map(Number);
@@ -94,7 +97,53 @@ async function isletmeVerisi(kutu: Kutu): Promise<Yer[]> {
 
 /** Siteyle birlikte gelen hazır dosyalardan (OpenStreetMap ve Overture) kutuya düşenleri yükler. Dış sunucuya gitmez, hata vermez. */
 export async function hazirVeri(kutu: Kutu): Promise<Yer[]> {
-  return (await Promise.all([osmVerisi(kutu), isletmeVerisi(kutu)])).flat();
+  return (await Promise.all([osmVerisi(kutu), isletmeVerisi(kutu)])).flat().map(turDuzelt);
+}
+
+/** Adında waffle geçen yer kaynakta kafe ya da restoran yazsa da "Waffle ve tatlı" altında bulunsun. */
+const turDuzelt = (y: Yer): Yer =>
+  (y.kat === 'kafe' || y.kat === 'restoran') && /waff?le/i.test(y.ad) && !/pizza|pilav|burger|kebap|döner|köfte|sushi|restoran|restaurant/i.test(y.ad) ? { ...y, kat: 'tatli' } : y;
+/** Kaynağın gerçekten var olduğundan emin olmadığı yer: haritada durmaz, yalnızca aranınca çıkar. */
+export const dogrulanmadi = (y: Yer) => y.g !== undefined && y.g < 60;
+
+const aramaDosyalari = new Map<string, Promise<Yer[]>>();
+function aramaDosyasi(adres: string, osm: boolean) {
+  let d = aramaDosyalari.get(adres);
+  if (!d) {
+    d = fetch(adres).then(async (y) => { if (!y.ok) throw new Error(); const l = await y.json() as Yer[]; return (osm ? saatTemizle(l) as Yer[] : l).map(turDuzelt); });
+    d.catch(() => aramaDosyalari.delete(adres));
+    aramaDosyalari.set(adres, d);
+    // Bellek şişmesin: en eski okunan dosyalar bırakılır.
+    if (aramaDosyalari.size > 90) aramaDosyalari.delete(aramaDosyalari.keys().next().value!);
+  }
+  return d;
+}
+/**
+ * Arama: çevredeki dosyaları yakından uzağa, halka halka tarar (yaklaşık 14 km'ye kadar) ve yalnızca uyanları döndürür.
+ * Yeterince sonuç bulununca durur. Doğrulanmamış kayıtlar da buradan gelir.
+ */
+export async function aramaVerisi(n: Nokta, suz: (l: Yer[]) => Yer[], geldi: (l: Yer[]) => void, iptal: AbortSignal): Promise<boolean> {
+  await Promise.all([dizinOHazir(), osmVerisi([n.lat, n.lon, n.lat, n.lon])]);
+  const cy = Math.floor(n.lat / KARO), cx = Math.floor(n.lon / KARO), bulunan = new Set<string>();
+  let hata = false;
+  for (const [ic, dis] of [[0, 1], [2, 2], [3, 3]]) {
+    const isler: Promise<Yer[]>[] = [];
+    for (let y = cy - dis; y <= cy + dis; y++) for (let x = cx - dis; x <= cx + dis; x++) {
+      if (Math.max(Math.abs(y - cy), Math.abs(x - cx)) < ic) continue;
+      const a = `${y}_${x}`, k = dizinO?.karolar[a];
+      if (dizinO && k) for (const ad of Array.isArray(k) ? k.map((s, i) => (s ? `${a}_${i}` : '')).filter(Boolean) : [a]) isler.push(aramaDosyasi(`data-o/${dizinO.klasor}/${ad}.json`, false));
+      if (dizinO?.zayif?.[a]) isler.push(aramaDosyasi(`data-o/${dizinO.klasor}/z_${a}.json`, false));
+      if (dizin?.karolar[a]) isler.push(aramaDosyasi(`data/k/${a}.json`, true));
+    }
+    const parca = await Promise.allSettled(isler);
+    if (iptal.aborted) return true;
+    if (parca.some((p) => p.status === 'rejected')) hata = true;
+    const uygun = suz(parca.flatMap((p) => (p.status === 'fulfilled' ? p.value : [])));
+    for (const y of uygun) bulunan.add(y.id);
+    if (uygun.length) geldi(uygun);
+    if (bulunan.size >= 12) break;
+  }
+  return !hata;
 }
 
 async function osmVerisi(kutu: Kutu): Promise<Yer[]> {

@@ -3,6 +3,8 @@ import { KARO } from './osm.js';
 
 /** Bu puanın altındaki kayıtların gerçekten var olduğu yeterince kesin değildir. */
 export const EN_AZ_GUVEN = 0.6;
+/** Bu puana kadar olanlar haritada durmaz; yalnızca adıyla arandığında "doğrulanmadı" notuyla çıkar. */
+export const EN_AZ_ARAMA = 0.2;
 /** Bundan çok yeri olan karo dörde bölünür. */
 export const BOLME = 3000;
 
@@ -21,8 +23,10 @@ const MUTFAK = [
   [/breakfast/, 'breakfast'], [/chicken/, 'chicken'], [/steak/, 'steak_house'], [/ice_cream/, 'ice_cream'], [/soup/, 'soup']
 ];
 
+const YEMEK_ADI = /waff?le|kumpir|kafe|cafe|coffee|kahve|restoran|restaurant|lokanta|pastane|kebap|döner|pide|köfte|börek|künefe/i;
+
 /** @param {string[]} h Overture sınıf yolu, genelden özele */
-export function kategoriOv(h) {
+export function kategoriOv(h, ad = '') {
   const ust = h[0], son = h.at(-1) || '', var_ = (...a) => a.some((x) => h.includes(x));
   if (ust === 'food_and_drink') {
     if (h.length < 2) return null;
@@ -48,17 +52,19 @@ export function kategoriOv(h) {
     if (/automotive_repair|tire_dealer|car_wash/.test(h.join(' '))) return 'magaza';
     return null;
   }
+  // Şubesi olan bazı yeme içme yerleri kaynakta "ikram hizmeti" diye geçer; adı açıkça yemek yeriyse alınır.
+  if (son === 'caterer') return YEMEK_ADI.test(ad) ? 'restoran' : null;
   if (ust === 'services_and_business') return /^(locksmith|dry_cleaner|laundromat)$/.test(son) ? (son === 'locksmith' ? 'nalbur' : 'magaza') : null;
   return null;
 }
 
 /** Tek kayıt. Gösterilmeyecekse null. */
-export function cevirOv(r) {
-  if (!(r.confidence >= EN_AZ_GUVEN) || /closed/.test(r.operating_status || '')) return null;
+export function cevirOv(r, enAz = EN_AZ_GUVEN) {
+  if (!(r.confidence >= enAz) || /closed/.test(r.operating_status || '')) return null;
   if (r.addresses?.[0]?.country && r.addresses[0].country !== 'TR') return null;
   const ad = (r.names?.primary || '').replace(/\s+/g, ' ').trim();
   if (ad.length < 2 || ad.length > 70 || !/\p{L}/u.test(ad)) return null;
-  const h = r.taxonomy?.hierarchy || [], kat = kategoriOv(h);
+  const h = r.taxonomy?.hierarchy || [], kat = kategoriOv(h, ad);
   if (!kat) return null;
   const son = h.at(-1), p = { id: 'o' + r.id, ad, kat, lat: +((r.bbox.ymin + r.bbox.ymax) / 2).toFixed(5), lon: +((r.bbox.xmin + r.bbox.xmax) / 2).toFixed(5) };
   const ekle = (k, v) => { if (v) p[k] = v; };
