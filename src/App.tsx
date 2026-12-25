@@ -359,12 +359,12 @@ export function App() {
     if (t.trim() && !ara.trim()) { setKat('tumu'); setKarsila(false); }
     setAra(t); setSecId(null); setOneriNo(null);
     if (t.trim().length >= 2 && !/^(oto)?park( yeri| yerleri)?$/.test(duzle(t.trim()))) { if (mod !== 'yakin') { if (mod === 'harita' && gor) setOdak(gor.merkez); setMod('yakin'); } }
-    else if (mod !== 'harita') setMod('harita');
+    else if (mod !== 'harita' && !(mod === 'yakin' && t.trim())) setMod('harita'); // metin değiştirilirken tek harfe düşünce liste kapanıp açılmaz
   };
-  const aramaVar = ara.trim().length >= 2 && mod === 'yakin';
+  const aramaVar = !!ara.trim() && mod === 'yakin';
   useEffect(() => {
     const k = kelimeler(ara);
-    if (!aramaVar || !k.length) { setAramaTur((e) => (e.durum === 'yok' ? e : { ...e, durum: 'yok' })); return; }
+    if (!aramaVar || ara.trim().length < 2 || !k.length) { setAramaTur((e) => (e.durum === 'yok' ? e : { ...e, durum: 'yok' })); return; }
     const iptal = new AbortController();
     setAramaTur((e) => ({ ...e, durum: 'suruyor' }));
     const t = setTimeout(async () => {
@@ -376,7 +376,7 @@ export function App() {
   // Gece eczane seçen kişi nöbetçiyi arıyordur; doğrudan yakından uzağa nöbetçi listesi açılır.
   // Telefonun geri tuşu (ve Esc) siteden çıkmaz; açık olan en üstteki pencereyi kapatır.
   const acikKatman = iller || izinYardim || !!secId || mod !== 'harita';
-  const katmanKaydi = useRef(false), [katmanTur, setKatmanTur] = useState(0);
+  const katmanKaydi = useRef(false), kendiGeri = useRef(0), [katmanTur, setKatmanTur] = useState(0);
   const ustuKapat = () => {
     if (izinYardim) setIzinYardim(false); else if (iller) setIller(false); else if (secId) setSecId(null); else if (mod !== 'harita') modSec('harita');
   };
@@ -384,10 +384,12 @@ export function App() {
   ustuKapatRef.current = ustuKapat;
   useEffect(() => {
     if (acikKatman && !katmanKaydi.current) { history.pushState({ katman: 1 }, ''); katmanKaydi.current = true; }
-    else if (!acikKatman && katmanKaydi.current) { katmanKaydi.current = false; history.back(); }
+    else if (!acikKatman && katmanKaydi.current) { katmanKaydi.current = false; kendiGeri.current++; history.back(); }
   }, [acikKatman, katmanTur]);
   useEffect(() => {
     const geri = () => {
+      // Bizim çağırdığımız "geri" biraz geç gelir. O arada yeni pencere açıldıysa kapatılmaz, kaydı yeniden eklenir.
+      if (kendiGeri.current) { kendiGeri.current--; if (katmanKaydi.current) { katmanKaydi.current = false; setKatmanTur((n) => n + 1); } return; }
       if (katmanKaydi.current) { katmanKaydi.current = false; ustuKapatRef.current(); setKatmanTur((n) => n + 1); }
       if (location.hash) history.replaceState(history.state, '', location.pathname + location.search);
     };
@@ -447,7 +449,7 @@ export function App() {
     : mod === 'yakin' || mod === 'favori' ? (
       <section className="kart liste-kart" aria-label="En yakın yerler">
         <Baslik kapat={() => modSec('harita')}>{mod === 'favori' ? 'Kaydettiklerim' : kat === 'eczane' && nobetVakti(simdi) ? 'Nöbetçi eczaneler' : ara.trim() ? `“${ara.trim()}” sonuçları` : kat === 'tumu' ? 'Sana en yakın yerler' : `En yakın: ${kucuk(KAT[kat].ad)}`}</Baslik>
-        <p className="aciklama">{mod === 'favori' ? 'Yalnızca bu cihazda saklanır.' : aramaVar ? (aramaTur.durum === 'suruyor' ? 'Çevrende aranıyor…' : konum ? 'Sana en yakından uzağa.' : 'Haritanın ortasına en yakından uzağa.') : konum ? 'Yakından uzağa. Açık olduğu bilinenler öne alınır.' : 'Haritanın ortasına göre sıralandı. Konumunu açarsan sana göre sıralarız.'}</p>
+        <p className="aciklama">{mod === 'favori' ? 'Yalnızca bu cihazda saklanır.' : aramaVar ? (aramaTur.durum === 'suruyor' ? 'Çevrende aranıyor…' : konum ? 'Yakından uzağa. Kesin olanlar öne alınır.' : 'Haritanın ortasına göre, yakından uzağa. Kesin olanlar öne alınır.') : konum ? 'Yakından uzağa. Açık olduğu bilinenler öne alınır.' : 'Haritanın ortasına göre sıralandı. Konumunu açarsan sana göre sıralarız.'}</p>
         {yakin.length ? <ol className="liste">{yakin.map((k, i) => (
           <li key={k.y.id}><button onClick={() => yerAc(k.y.id)}>
             <i style={{ background: numaralar[i]?.renk, color: numaralar[i]?.yazi }}>{i + 1}</i>
