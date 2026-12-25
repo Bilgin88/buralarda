@@ -1,0 +1,81 @@
+// Türkiye'nin tüm dükkan ve park yerlerini tek dosyadan (Geofabrik'in günlük OpenStreetMap özeti) hazırlar.
+// GitHub Actions her gece çalıştırır. Elle çalıştırmak için osmium-tool gerekir: npm run veri:turkiye
+// Veri şüpheliyse (belirgin azalmışsa ya da bir il boşsa) eski dosyalara dokunmadan hata verir.
+import { execFileSync, spawn } from 'node:child_process';
+import { createWriteStream } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { AMENITY, KARO, SURUM, cevir, isparkCevir } from '../src/osm.js';
+import { ILLER } from '../src/iller.ts';
+
+const ADRES = 'https://download.geofabrik.de/europe/turkey-latest.osm.pbf';
+const veri = new URL('../public/data/', import.meta.url), yeni = new URL('../public/data-yeni/', import.meta.url);
+const gecici = await mkdtemp(join(tmpdir(), 'buralarda-'));
+const osmium = (...a) => execFileSync('osmium', a, { stdio: 'inherit' });
+
+let ham = process.argv[2]; // sınama için hazır dosya verilebilir
+if (!ham) {
+  ham = join(gecici, 'tr.osm.pbf');
+  console.log('Türkiye verisi indiriliyor…');
+  const y = await fetch(ADRES, { signal: AbortSignal.timeout(30 * 60_000) });
+  if (!y.ok) throw new Error('Geofabrik HTTP ' + y.status);
+  await pipeline(Readable.fromWeb(y.body), createWriteStream(ham));
+}
+const suzulmus = join(gecici, 's.osm.pbf');
+osmium('tags-filter', '-o', suzulmus, ham, 'nwr/amenity=' + AMENITY.replaceAll('|', ','), 'nwr/shop', 'w/parking:both,parking:left,parking:right');
+
+const kutu = (k, s = [Infinity, Infinity, -Infinity, -Infinity]) => {
+  if (typeof k[0] === 'number') { s[0] = Math.min(s[0], k[0]); s[1] = Math.min(s[1], k[1]); s[2] = Math.max(s[2], k[0]); s[3] = Math.max(s[3], k[1]); } else for (const x of k) kutu(x, s);
+  return s;
+};
+const karolar = new Map();
+const is = spawn('osmium', ['export', suzulmus, '-f', 'geojsonseq', '-x', 'print_record_separator=false', '-a', 'type,id'], { stdio: ['ignore', 'pipe', 'inherit'] });
+const bitti = new Promise((ok, h) => is.on('close', (k) => (k ? h(new Error('osmium export ' + k)) : ok())));
+for await (const satir of createInterface({ input: is.stdout })) {
+  if (!satir) continue;
+  const { geometry: g, properties: { '@type': type, '@id': id, ...tags } } = JSON.parse(satir);
+  const [b, a, d, c] = kutu(g.coordinates), lat = (a + c) / 2, lon = (b + d) / 2;
+  const ad = `${Math.floor(lat / KARO + 1e-9)}_${Math.floor(lon / KARO + 1e-9)}`;
+  if (!karolar.has(ad)) karolar.set(ad, []);
+  karolar.get(ad).push({ type, id, lat, lon, tags });
+}
+await bitti;
+
+await rm(yeni, { recursive: true, force: true });
+await mkdir(new URL('k/', yeni), { recursive: true });
+const dizin = { surum: SURUM, tum: true, zaman: new Date().toISOString(), karolar: {}, bloklar: {} };
+let toplam = 0;
+for (const [ad, l] of karolar) {
+  const yerler = cevir(l);
+  if (!yerler.length) continue;
+  await writeFile(new URL(`k/${ad}.json`, yeni), JSON.stringify(yerler));
+  dizin.karolar[ad] = yerler.length; toplam += yerler.length;
+}
+await writeFile(new URL('dizin.json', yeni), JSON.stringify(dizin));
+
+// Yayından önce sağlama: bozuk ya da yarım veri canlıya çıkmasın.
+if (!process.argv[2]) {
+  const bos = ILLER.filter((i) => {
+    const y = Math.floor(i.lat / KARO), x = Math.floor(i.lon / KARO);
+    let n = 0;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) n += dizin.karolar[`${y + a}_${x + b}`] || 0;
+    return n < 10;
+  });
+  if (bos.length > 3) throw new Error('Bu il merkezlerinde veri yok denecek kadar az: ' + bos.map((i) => i.ad).join(', '));
+  let once = 0;
+  try { const d = JSON.parse(await readFile(new URL('dizin.json', veri), 'utf8')); if (d.tum) once = Object.values(d.karolar).reduce((a, c) => a + c, 0); } catch { /* ilk yayın */ }
+  if (toplam < Math.max(100_000, once * 0.9)) throw new Error(`Yer sayısı beklenenden az: ${toplam} (önceki ${once})`);
+}
+try {
+  const y = await fetch('https://api.ibb.gov.tr/ispark/Park', { signal: AbortSignal.timeout(30_000) });
+  const parklar = isparkCevir(await y.json());
+  if (parklar.length) await writeFile(new URL('ispark.json', yeni), JSON.stringify({ zaman: new Date().toISOString(), parklar }));
+} catch (e) { console.warn('İSPARK alınamadı, site canlı servise sorar: ' + e.message); }
+await rm(veri, { recursive: true, force: true });
+await rename(yeni, veri);
+await rm(gecici, { recursive: true, force: true });
+console.log(`Türkiye: ${toplam} yer, ${Object.keys(dizin.karolar).length} karo hazır.`);
