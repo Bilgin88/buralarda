@@ -1,5 +1,7 @@
 # Buralarda
 
+**Canlı site:** https://bilgin88.github.io/buralarda/
+
 Çevrendeki dükkanları, şu an açık olanları ve park yerlerini gösteren üç boyutlu harita. React ile yazıldı, sunucu gerektirmez. GitHub Pages ve Cloudflare Pages üzerinde çalışır.
 
 ## Bilgisayarında çalıştır
