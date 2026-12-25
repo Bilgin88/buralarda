@@ -1,0 +1,7 @@
+node_modules
+dist
+*.local
+.env*
+# Veri dosyaları depoya girmez; GitHub Actions her gece yeniden hazırlar.
+public/data
+public/data-o
