@@ -1,0 +1,12 @@
+# Ortak bildirim sunucusu. Cloudflare bu klasörü depodan kendisi yayınlar (Workers Builds, kök klasör: sunucu).
+# Tablolar: sema.sql. Yerelde denemek için: npx wrangler dev --local
+name = "buralarda-ortak"
+main = "isci.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "buralarda"
+database_id = "34c78f57-a409-4365-bb8b-5ea6289bb494"
