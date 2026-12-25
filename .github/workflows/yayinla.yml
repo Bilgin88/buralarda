@@ -1,0 +1,44 @@
+name: GitHub Pages'e yayınla
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 2 * * *' # her gün 05.17 (Türkiye): dükkan verisi yenilenir
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  yayinla:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Türkiye'nin tüm işletmeleri (Overture). Alınamazsa ya da sayı şüpheli azalırsa iş durur, eski site yayında kalır.
+      - run: npm run veri:isletme
+      # Çalışma saatleri, sokak parkı ve otoparklar (OpenStreetMap). Türkiye dosyası alınamazsa İstanbul ayrıca denenir.
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+      - run: npm run veri:turkiye || node scripts/veri-cek.mjs
+        continue-on-error: true
+        timeout-minutes: 40
+      - run: npm test
+      - run: npm run build
+        env:
+          VITE_GOOGLE_KEY: ${{ vars.GOOGLE_MAPS_KEY }}
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+      - id: pages
+        uses: actions/deploy-pages@v5
