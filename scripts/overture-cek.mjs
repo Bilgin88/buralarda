@@ -2,10 +2,10 @@
 // Çalıştırmak için: npm run veri:isletme
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { asyncBufferFromUrl, compressors, parquetMetadataAsync, parquetReadObjects } from './parquet.mjs';
-import { BOLME, EN_AZ_ARAMA, EN_AZ_GUVEN, cevirOv, karoNo, yiginAt } from '../src/overture.js';
+import { BOLME, EN_AZ_ARAMA, EN_AZ_GUVEN, ESKI_AY, cevirOv, kacAy, karoNo, yiginAt } from '../src/overture.js';
 import { KARO } from '../src/osm.js';
 
-const BICIM = 2; // çeviri kuralları değişince artırılır
+const BICIM = 3; // çeviri kuralları değişince artırılır
 const S3 = 'https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com/';
 const hedef = new URL('../public/data-o/', import.meta.url);
 const TURKIYE = [25.6, 35.8, 44.9, 42.2], ISTANBUL = [27.95, 40.79, 29.97, 41.61];
@@ -36,7 +36,7 @@ await Promise.all(dosyalar.map(async (d) => {
   }
 }));
 const kesisir = (a, b) => a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
-const KOLON = ['id', 'bbox', 'names', 'confidence', 'taxonomy', 'operating_status', 'addresses', 'phones', 'websites'];
+const KOLON = ['id', 'bbox', 'names', 'confidence', 'taxonomy', 'operating_status', 'addresses', 'phones', 'websites', 'brand', 'sources'];
 
 const yaz = async (kl, ad, v) => writeFile(new URL(ad, kl), JSON.stringify(v));
 async function hazirla(kutu, tum) {
@@ -51,7 +51,7 @@ async function hazirla(kutu, tum) {
         ham++;
         const p = cevirOv(r, EN_AZ_ARAMA);
         if (!p) continue;
-        const ad = karoNo(p).join('_'), m = r.confidence >= EN_AZ_GUVEN ? karolar : zayif;
+        const ad = karoNo(p).join('_'), m = r.confidence >= EN_AZ_GUVEN && kacAy(p.z) <= ESKI_AY ? karolar : zayif;
         if (!m.has(ad)) m.set(ad, []);
         m.get(ad).push(p);
       }

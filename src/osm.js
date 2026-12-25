@@ -86,6 +86,7 @@ export function cevir(elements) {
     gorulen.add(id);
     const p = { id, ad, kat, lat: +lat.toFixed(6), lon: +lon.toFixed(6) };
     const ekle = (k, v) => { if (v) p[k] = v; };
+    ekle('z', e.z);
     ekle('saat', t.opening_hours);
     ekle('tel', t.phone || t['contact:phone'] || t['contact:mobile']);
     ekle('web', t.website || t['contact:website']);

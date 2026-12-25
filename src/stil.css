@@ -82,6 +82,10 @@ ul, ol { list-style: none; }
 .aciklama { font-size: 14.5px; line-height: 1.45; color: var(--gri); }
 .dipnot { font-size: 13.5px; line-height: 1.45; color: var(--gri); }
 .bos { padding: 14px 0; font-weight: 600; }
+.tarife { display: grid; gap: 6px; font-size: 14.5px; }
+.tarife ul { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 18px; margin: 0; padding: 0; list-style: none; }
+.tarife li { display: flex; justify-content: space-between; gap: 8px; }
+.tarife small { color: var(--gri); font-size: 13.5px; }
 .baglanti { display: inline; min-height: 44px; font: inherit; color: #1F4FB8; text-decoration: underline; }
 .liste { display: flex; flex-direction: column; gap: 2px; }
 .liste button { width: 100%; min-height: 58px; display: flex; align-items: center; gap: 11px; padding: 7px 8px; border-radius: 16px; text-align: left; }

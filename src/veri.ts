@@ -1,4 +1,5 @@
 import { KARO, OVERPASS, cevir, isparkCevir, saatTemizle, sorgu } from './osm.js';
+import { kacAy } from './overture.js';
 import { adOzu } from './ad';
 import { ilkYanit, sureli } from './yedek';
 import type { Kat } from './kategoriler';
@@ -9,6 +10,8 @@ export interface Yer {
   disari?: string; iceri?: string; wc?: string; engelli?: string; kontrol?: string; ucret?: string; kapasite?: string; musteri?: number; supheli?: number;
   /** Overture güven puanı (0-100); yalnızca Overture kayıtlarında bulunur. 60'ın altı doğrulanmamıştır. */
   g?: number;
+  /** Kaynaktaki son güncelleme, "2026-12" */
+  z?: string;
   /** Nöbetçi eczanenin nöbet başlangıcı ve bitişi (ms) */
   nobet?: [number, number];
 }
@@ -104,7 +107,30 @@ export async function hazirVeri(kutu: Kutu): Promise<Yer[]> {
 const turDuzelt = (y: Yer): Yer =>
   (y.kat === 'kafe' || y.kat === 'restoran') && /waff?le/i.test(y.ad) && !/pizza|pilav|burger|kebap|döner|köfte|sushi|restoran|restaurant/i.test(y.ad) ? { ...y, kat: 'tatli' } : y;
 /** Kaynağın gerçekten var olduğundan emin olmadığı yer: haritada durmaz, yalnızca aranınca çıkar. */
-export const dogrulanmadi = (y: Yer) => y.g !== undefined && y.g < 60;
+export const dogrulanmadi = (y: Yer) => (y.g !== undefined ? y.g < 60 || kacAy(y.z) > 18 : ESKIR.includes(y.kat) && kacAy(y.z) > 72);
+/** Kaynağında çok uzun süredir dokunulmamış OpenStreetMap dükkanı kapanmış olabilir. */
+const ESKIR: Kat[] = ['restoran', 'tatli', 'kafe', 'firin', 'kuafor', 'nalbur', 'magaza', 'market'];
+/** Haritada durmayacak kadar zayıf; yalnızca aranınca çıkar. */
+export const yalnizArama = (y: Yer) => y.g !== undefined && (y.g < 50 || kacAy(y.z) > 18);
+const AYLAR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+export const ayYaz = (z: string) => `${AYLAR[+z.slice(5, 7) - 1]} ${z.slice(0, 4)}`;
+export { kacAy };
+/** İSPARK ücret tarifesi (İBB'nin canlı servisi). Alınamazsa null. */
+const tarifeler = new Map<string, Promise<{ dilim: [string, string][]; zaman: string } | null>>();
+export function isparkTarife(id: string) {
+  let t = tarifeler.get(id);
+  if (!t) {
+    t = fetch('https://api.ibb.gov.tr/ispark/ParkDetay?id=' + id.slice(1), { signal: AbortSignal.timeout(8000) }).then((y) => (y.ok ? y.json() : null)).then((j) => {
+      const d = Array.isArray(j) ? j[0] : null, dilim = tarifeAyir(d?.tariff);
+      return dilim.length ? { dilim, zaman: String(d.updateDate || '').slice(0, 10) } : null;
+    }).catch(() => null);
+    tarifeler.set(id, t);
+    void t.then((s) => { if (!s) tarifeler.delete(id); });
+  }
+  return t;
+}
+/** "0-1 Saat : 110,00;Tam Gün : 370,00" */
+export const tarifeAyir = (t: unknown): [string, string][] => String(t || '').split(';').map((x) => x.split(' : ').map((s) => s.trim())).filter((x) => x.length === 2 && /^\d+([.,]\d+)?$/.test(x[1])).map(([a, b]) => [a, b.replace(/[.,]00$/, '') + ' TL']);
 
 const aramaDosyalari = new Map<string, Promise<Yer[]>>();
 function aramaDosyasi(adres: string, osm: boolean) {
@@ -271,7 +297,9 @@ export function tekrarsiz(l: Yer[]): Yer[] {
     if (!es) { ayni.push(y); continue; }
     at.add(y.id);
     const e = ek.get(es.id) || es;
-    if ((!e.tel && y.tel) || (!e.web && y.web) || (!e.adres && y.adres)) ek.set(es.id, { ...e, tel: e.tel || y.tel, web: e.web || y.web, adres: e.adres || y.adres });
+    // Eski OpenStreetMap kaydını güncel ikinci kaynak da doğruluyorsa eski sayılmaz.
+    if (e.g === undefined && y.z && !dogrulanmadi(y) && (e.z || '') < y.z) ek.set(es.id, { ...e, z: y.z, tel: e.tel || y.tel, web: e.web || y.web, adres: e.adres || y.adres });
+    else if ((!e.tel && y.tel) || (!e.web && y.web) || (!e.adres && y.adres)) ek.set(es.id, { ...e, tel: e.tel || y.tel, web: e.web || y.web, adres: e.adres || y.adres });
   }
   return at.size ? l.filter((y) => !at.has(y.id)).map((y) => ek.get(y.id) || y) : l;
 }

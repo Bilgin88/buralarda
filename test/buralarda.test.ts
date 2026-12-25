@@ -154,7 +154,7 @@ describe('Overture', () => {
   });
   it('güveni düşük, kapanmış ve yurt dışındaki kayıt alınmaz', () => {
     expect(cevirOv(r())).toMatchObject({ id: 'oa1', kat: 'market', g: 90, adres: 'X Cd.' });
-    expect(cevirOv(r({ confidence: 0.5 }))).toBeNull();
+    expect(cevirOv(r({ confidence: 0.45 }))).toBeNull();
     expect(cevirOv(r({ operating_status: 'permanently_closed' }))).toBeNull();
     expect(cevirOv(r({ addresses: [{ country: 'GR' }] }))).toBeNull();
   });
@@ -241,5 +241,26 @@ describe('arama', () => {
     const r = { id: 'z', bbox: { xmin: 29.25, xmax: 29.25, ymin: 40.98, ymax: 40.98 }, names: { primary: 'AlwaysWaffleSultanbeyli' }, confidence: 0.22, taxonomy: { hierarchy: ['food_and_drink', 'casual_eatery', 'dessert_shop'] } };
     expect(cevirOv(r)).toBeNull(); expect(cevirOv(r, EN_AZ_ARAMA)).toMatchObject({ kat: 'tatli', g: 22 });
     expect(kategoriOv(['services_and_business', 'event_or_party_service', 'caterer'], 'Waffle Works')).toBe('restoran');
+  });
+});
+
+import { dogrulanmadi, tarifeAyir, yalnizArama } from '../src/veri';
+import { kacAy } from '../src/overture.js';
+describe('güncellik', () => {
+  const y = (e: object) => ({ id: 'x', ad: 'X', kat: 'kafe', lat: 41, lon: 29, ...e }) as TamYer;
+  const ay = (n: number) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+  it('ay hesabı', () => { expect(kacAy('2025-12', new Date(2026, 11, 25))).toBe(12); expect(kacAy(undefined)).toBe(0); });
+  it('eski ve zayıf kayıt ayrılır', () => {
+    expect(dogrulanmadi(y({ g: 90, z: ay(1) }))).toBe(false); expect(dogrulanmadi(y({ g: 55, z: ay(1) }))).toBe(true); expect(yalnizArama(y({ g: 55, z: ay(1) }))).toBe(false);
+    expect(yalnizArama(y({ g: 90, z: ay(30) }))).toBe(true); expect(dogrulanmadi(y({ z: ay(100) }))).toBe(true); expect(dogrulanmadi(y({ z: ay(20) }))).toBe(false);
+  });
+  it('eski kaydı güncel ikinci kaynak doğrular', () => {
+    const [s] = tekrarsiz([y({ id: 'n1', ad: 'Moda Kafe', z: ay(100) }), y({ id: 'o1', ad: 'Moda Kafe', g: 90, z: ay(1) })]);
+    expect(s.id).toBe('n1'); expect(dogrulanmadi(s)).toBe(false);
+  });
+  it('marka adı adresin yerine geçer, İSPARK ücreti okunur', () => {
+    const r = { id: 'z', bbox: { xmin: 29.25, xmax: 29.25, ymin: 40.98, ymax: 40.98 }, names: { primary: 'Sevenler Cad Sancaktepe' }, brand: { names: { primary: 'A101' } }, sources: [{ dataset: 'AllThePlaces', update_time: '2026-12-01T00:00:00Z' }], confidence: 0.8, taxonomy: { hierarchy: ['shopping', 'food_and_beverage_store', 'grocery_store'] } };
+    expect(cevirOv(r)).toMatchObject({ ad: 'A101', z: '2026-12' });
+    expect(tarifeAyir('0-1 Saat : 110,00;Tam Gün : 370,50')).toEqual([['0-1 Saat', '110 TL'], ['Tam Gün', '370,50 TL']]); expect(tarifeAyir(null)).toEqual([]);
   });
 });

@@ -33,15 +33,15 @@ const kutu = (k, s = [Infinity, Infinity, -Infinity, -Infinity]) => {
   return s;
 };
 const karolar = new Map();
-const is = spawn('osmium', ['export', suzulmus, '-f', 'geojsonseq', '-x', 'print_record_separator=false', '-a', 'type,id'], { stdio: ['ignore', 'pipe', 'inherit'] });
+const is = spawn('osmium', ['export', suzulmus, '-f', 'geojsonseq', '-x', 'print_record_separator=false', '-a', 'type,id,timestamp'], { stdio: ['ignore', 'pipe', 'inherit'] });
 const bitti = new Promise((ok, h) => is.on('close', (k) => (k ? h(new Error('osmium export ' + k)) : ok())));
 for await (const satir of createInterface({ input: is.stdout })) {
   if (!satir) continue;
-  const { geometry: g, properties: { '@type': type, '@id': id, ...tags } } = JSON.parse(satir);
+  const { geometry: g, properties: { '@type': type, '@id': id, '@timestamp': zaman, ...tags } } = JSON.parse(satir);
   const [b, a, d, c] = kutu(g.coordinates), lat = (a + c) / 2, lon = (b + d) / 2;
   const ad = `${Math.floor(lat / KARO + 1e-9)}_${Math.floor(lon / KARO + 1e-9)}`;
   if (!karolar.has(ad)) karolar.set(ad, []);
-  karolar.get(ad).push({ type, id, lat, lon, tags });
+  karolar.get(ad).push({ type, id, lat, lon, tags, z: zaman ? new Date(typeof zaman === 'number' ? zaman * 1000 : zaman).toISOString().slice(0, 7) : undefined });
 }
 await bitti;
 

@@ -1,8 +1,10 @@
 // Overture Maps yer kayıtlarını (Meta, Microsoft, Foursquare ve başkaları) uygulamanın biçimine çevirir.
 import { KARO } from './osm.js';
 
-/** Bu puanın altındaki kayıtların gerçekten var olduğu yeterince kesin değildir. */
-export const EN_AZ_GUVEN = 0.6;
+/** 0,6 altı "Doğrulanmadı" diye gösterilir; bu puanın altındakiler haritada hiç durmaz. */
+export const EN_AZ_GUVEN = 0.5;
+/** Kaynağında bu kadar aydır güncellenmeyen kayıt kapanmış olabilir; yalnızca aramada çıkar. */
+export const ESKI_AY = 18;
 /** Bu puana kadar olanlar haritada durmaz; yalnızca adıyla arandığında "doğrulanmadı" notuyla çıkar. */
 export const EN_AZ_ARAMA = 0.2;
 /** Bundan çok yeri olan karo dörde bölünür. */
@@ -62,7 +64,9 @@ export function kategoriOv(h, ad = '') {
 export function cevirOv(r, enAz = EN_AZ_GUVEN) {
   if (!(r.confidence >= enAz) || /closed/.test(r.operating_status || '')) return null;
   if (r.addresses?.[0]?.country && r.addresses[0].country !== 'TR') return null;
-  const ad = (r.names?.primary || '').replace(/\s+/g, ' ').trim();
+  // Bazı zincirlerde ad yerine şube adresi yazar ("Sevenler Cad Sancaktepe"); marka adı kullanılır.
+  const kaynak = r.sources?.[0] || {}, marka = r.brand?.names?.primary;
+  const ad = (kaynak.dataset === 'AllThePlaces' && marka ? marka : r.names?.primary || '').replace(/\s+/g, ' ').trim();
   if (ad.length < 2 || ad.length > 70 || !/\p{L}/u.test(ad)) return null;
   const h = r.taxonomy?.hierarchy || [], kat = kategoriOv(h, ad);
   if (!kat) return null;
@@ -74,6 +78,8 @@ export function cevirOv(r, enAz = EN_AZ_GUVEN) {
   ekle('tur', TUR[son] || (h.includes('clothing_store') ? 'clothes' : /automotive_repair|tire_dealer/.test(h.join(' ')) ? 'car_repair' : undefined));
   if (kat === 'restoran' || kat === 'tatli') ekle('mutfak', MUTFAK.find(([d]) => d.test(son))?.[1]);
   p.g = Math.round(r.confidence * 100);
+  const z = kaynak.update_time ? new Date(kaynak.update_time) : null;
+  if (z && z.getTime() > 0) p.z = z.toISOString().slice(0, 7);
   return p;
 }
 
@@ -83,4 +89,6 @@ export function yiginAt(yerler) {
   for (const p of yerler) n.set(a(p), (n.get(a(p)) || 0) + 1);
   return yerler.filter((p) => n.get(a(p)) <= 4);
 }
+/** @param {string|undefined} z "2026-12" biçiminde son güncelleme */
+export const kacAy = (z, simdi = new Date()) => (z ? (simdi.getFullYear() - +z.slice(0, 4)) * 12 + simdi.getMonth() + 1 - +z.slice(5, 7) : 0);
 export const karoNo = (p) => [Math.floor(p.lat / KARO + 1e-9), Math.floor(p.lon / KARO + 1e-9)];
