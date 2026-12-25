@@ -16,6 +16,7 @@ concurrency:
 jobs:
   yayinla:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     environment:
       name: github-pages
       url: ${{ steps.pages.outputs.page_url }}
@@ -31,11 +32,19 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # Türkiye'nin tüm işletmeleri (Overture). Alınamazsa ya da sayı şüpheli azalırsa iş durur, eski site yayında kalır.
-      - run: npm run veri:isletme
-      # Çalışma saatleri, sokak parkı ve otoparklar (OpenStreetMap). Türkiye dosyası alınamazsa İstanbul ayrıca denenir.
+      # Son sağlam veri saklanır: kaynaklardan biri o gün yanıt vermezse site eski veriyle yayında kalır.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            public/data
+            public/data-o
+          key: veri-${{ github.run_id }}
+          restore-keys: veri-
+      # Türkiye'nin tüm işletmeleri (Overture). Alınamazsa ya da sayı şüpheli azalırsa önceki veri kullanılır.
+      - run: npm run veri:isletme || test -f public/data-o/dizin.json
+      # Çalışma saatleri, sokak parkı ve otoparklar (OpenStreetMap). Hiç veri yoksa İstanbul ayrıca denenir.
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
-      - run: npm run veri:turkiye || node scripts/veri-cek.mjs
+      - run: npm run veri:turkiye || test -f public/data/dizin.json || node scripts/veri-cek.mjs
         continue-on-error: true
         timeout-minutes: 40
       - run: npm test
@@ -48,3 +57,4 @@ jobs:
           path: dist
       - id: pages
         uses: actions/deploy-pages@v5
+      - run: node scripts/bayat-mi.mjs

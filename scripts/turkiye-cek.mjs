@@ -18,12 +18,30 @@ const gecici = await mkdtemp(join(tmpdir(), 'buralarda-'));
 const osmium = (...a) => execFileSync('osmium', a, { stdio: 'inherit' });
 
 let ham = process.argv[2]; // sınama için hazır dosya verilebilir
+// Önceki yayından saklanan veri: 12 saatten yeniyse yeniden inmez, indirme başarısız olursa o kullanılır.
+let onceki = null;
+if (!ham) try { const d = JSON.parse(await readFile(new URL('dizin.json', veri), 'utf8')); if (d.tum && d.surum === SURUM) onceki = d; } catch { /* ilk çalıştırma */ }
+if (onceki && Date.now() - Date.parse(onceki.zaman) < 12 * 36e5) { console.log(`Türkiye verisi güncel (${onceki.zaman}).`); process.exit(0); }
+async function indir() {
+  for (let i = 1; ; i++) try {
+    const y = await fetch(ADRES, { signal: AbortSignal.timeout(20 * 60_000) });
+    if (!y.ok) throw new Error('Geofabrik HTTP ' + y.status);
+    await pipeline(Readable.fromWeb(y.body), createWriteStream(ham));
+    return;
+  } catch (e) {
+    console.warn(`İndirme ${i}. denemede olmadı: ${e.cause?.code || e.message}`);
+    if (i >= 5) {
+      if (!onceki) throw e;
+      console.log(`::warning::OpenStreetMap verisi alınamadı, ${onceki.zaman} tarihli veri kullanılıyor.`);
+      process.exit(0);
+    }
+    await new Promise((r) => setTimeout(r, 30_000 * i));
+  }
+}
 if (!ham) {
   ham = join(gecici, 'tr.osm.pbf');
   console.log('Türkiye verisi indiriliyor…');
-  const y = await fetch(ADRES, { signal: AbortSignal.timeout(30 * 60_000) });
-  if (!y.ok) throw new Error('Geofabrik HTTP ' + y.status);
-  await pipeline(Readable.fromWeb(y.body), createWriteStream(ham));
+  await indir();
 }
 const suzulmus = join(gecici, 's.osm.pbf');
 osmium('tags-filter', '-o', suzulmus, ham, 'nwr/amenity=' + AMENITY.replaceAll('|', ','), 'nwr/shop', 'w/parking:both,parking:left,parking:right');

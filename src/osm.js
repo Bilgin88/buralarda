@@ -14,7 +14,7 @@ export const ISTANBUL = [1020, 699, 1035, 749];
 /** Tek sorguda indirilen karo sayısı: [enlem, boylam] */
 export const BLOK = [3, 5];
 /** Veri biçimi değişince artırılır; eski dosyalar yeniden indirilir. */
-export const SURUM = 2;
+export const SURUM = 3;
 
 export const AMENITY =
   'restaurant|fast_food|food_court|cafe|ice_cream|pharmacy|fuel|toilets|charging_station|parking';
