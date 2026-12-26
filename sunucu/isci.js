@@ -18,19 +18,20 @@ async function ozet(env, metin) {
 async function sinirda(env, ip, tur, enCok) {
   const gun = Math.floor(Date.now() / GUN), a = tur + (await ozet(env, gun + ip));
   const n = await env.DB.prepare('INSERT INTO sinir VALUES (?1, 1, ?2) ON CONFLICT (anahtar) DO UPDATE SET n = n + 1 RETURNING n').bind(a, gun).first('n');
-  if (Math.random() < 0.02) await env.DB.batch([env.DB.prepare('DELETE FROM sinir WHERE gun < ?1').bind(gun - 1), env.DB.prepare('DELETE FROM bildirim WHERE zaman < ?1').bind(Date.now() - OMUR)]);
+  if (Math.random() < 0.02) await env.DB.batch([env.DB.prepare('DELETE FROM sinir WHERE gun < ?1').bind(gun - 1), env.DB.prepare('DELETE FROM bildirim WHERE zaman < ?1').bind(Date.now() - OMUR), env.DB.prepare('DELETE FROM tavsiye WHERE zaman < ?1').bind(Date.now() - OMUR)]);
   return n > enCok;
 }
 
 async function alan(env, karolar) {
   const k = [...new Set(karolar.split(','))].filter((a) => /^\d{3,4}_\d{3,4}$/.test(a)).slice(0, 60);
-  if (!k.length) return { yerler: [], bildirim: {} };
+  if (!k.length) return { yerler: [], bildirim: {}, tavsiye: {} };
   const s = k.map((_, i) => '?' + (i + 1)).join(',');
-  const [y, b] = await env.DB.batch([
+  const [y, b, t] = await env.DB.batch([
     env.DB.prepare(`SELECT id, ad, kat, lat, lon, adres, zaman FROM yer WHERE karo IN (${s}) AND gizli = 0 LIMIT 2000`).bind(...k),
-    env.DB.prepare(`SELECT yer, COUNT(DISTINCT CASE WHEN kapandi = 1 THEN ip END) AS k, COUNT(DISTINCT CASE WHEN kapandi = 0 THEN ip END) AS v FROM bildirim WHERE karo IN (${s}) GROUP BY yer LIMIT 5000`).bind(...k)
+    env.DB.prepare(`SELECT yer, COUNT(DISTINCT CASE WHEN kapandi = 1 THEN ip END) AS k, COUNT(DISTINCT CASE WHEN kapandi = 0 THEN ip END) AS v FROM bildirim WHERE karo IN (${s}) GROUP BY yer LIMIT 5000`).bind(...k),
+    env.DB.prepare(`SELECT yer, COUNT(DISTINCT ip) AS n FROM tavsiye WHERE karo IN (${s}) GROUP BY yer LIMIT 5000`).bind(...k)
   ]);
-  return { yerler: y.results.map(({ adres, ...r }) => (adres ? { ...r, adres } : r)), bildirim: Object.fromEntries(b.results.map((r) => [r.yer, [r.k, r.v]])) };
+  return { yerler: y.results.map(({ adres, ...r }) => (adres ? { ...r, adres } : r)), bildirim: Object.fromEntries(b.results.map((r) => [r.yer, [r.k, r.v]])), tavsiye: Object.fromEntries(t.results.map((r) => [r.yer, r.n])) };
 }
 
 async function bildir(env, ip, g) {
@@ -41,6 +42,15 @@ async function bildir(env, ip, g) {
     .bind(g.yer, g.cihaz, await ozet(env, g.yer + ip), karoAdi(g.lat, g.lon), g.kapandi, Date.now()).run();
   const r = await env.DB.prepare('SELECT COUNT(DISTINCT CASE WHEN kapandi = 1 THEN ip END) AS k, COUNT(DISTINCT CASE WHEN kapandi = 0 THEN ip END) AS v FROM bildirim WHERE yer = ?1').bind(g.yer).first();
   return [200, { sayi: [r.k, r.v] }];
+}
+
+/** Tavsiye: aynı bağlantıdan gelenler bir sayılır, tavsiye bir yıl geçerlidir. */
+async function tavsiyeEt(env, ip, g) {
+  if (!/^[nwrouz][\w-]{1,60}$/.test(g.yer || '') || !/^[\w-]{16,64}$/.test(g.cihaz || '') || !turkiye(g.lat, g.lon) || typeof g.tavsiye !== 'boolean') return [400, 'Eksik bilgi'];
+  if (await sinirda(env, ip, 't', 30)) return [429, 'Bugünlük tavsiye sınırına ulaştın'];
+  if (!g.tavsiye) await env.DB.prepare('DELETE FROM tavsiye WHERE yer = ?1 AND cihaz = ?2').bind(g.yer, g.cihaz).run();
+  else await env.DB.prepare('INSERT INTO tavsiye VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (yer, cihaz) DO UPDATE SET ip = ?3, zaman = ?5').bind(g.yer, g.cihaz, await ozet(env, g.yer + ip), karoAdi(g.lat, g.lon), Date.now()).run();
+  return [200, { sayi: await env.DB.prepare('SELECT COUNT(DISTINCT ip) AS n FROM tavsiye WHERE yer = ?1').bind(g.yer).first('n') }];
 }
 
 async function ekle(env, ip, g) {
@@ -61,6 +71,8 @@ async function ekle(env, ip, g) {
   return [200, { yer }];
 }
 
+const ISLER = { '/ekle': ekle, '/bildir': bildir, '/tavsiye': tavsiyeEt };
+
 export default {
   async fetch(istek, env) {
     const o = istek.headers.get('Origin'), u = new URL(istek.url);
@@ -69,13 +81,13 @@ export default {
     if (istek.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...bas, 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' } });
     try {
       if (istek.method === 'GET' && u.pathname === '/alan') return yanit(await alan(env, (u.searchParams.get('k') || '').slice(0, 800)), 200, { 'Cache-Control': 'public, max-age=30' });
-      if (istek.method === 'POST' && (u.pathname === '/bildir' || u.pathname === '/ekle')) {
+      if (istek.method === 'POST' && ISLER[u.pathname]) {
         if (!izinli(o)) return yanit({ hata: 'İzin yok' }, 403);
         const metin = await istek.text();
         if (metin.length > 2000) return yanit({ hata: 'Çok uzun' }, 413);
         let g; try { g = JSON.parse(metin); } catch { return yanit({ hata: 'Bozuk istek' }, 400); }
         if (!g || typeof g !== 'object') return yanit({ hata: 'Bozuk istek' }, 400);
-        const [kod, d] = await (u.pathname === '/ekle' ? ekle : bildir)(env, istek.headers.get('CF-Connecting-IP') || '-', g);
+        const [kod, d] = await ISLER[u.pathname](env, istek.headers.get('CF-Connecting-IP') || '-', g);
         return yanit(typeof d === 'string' ? { hata: d } : d, kod);
       }
       return yanit({ hata: 'Bulunamadı' }, 404);

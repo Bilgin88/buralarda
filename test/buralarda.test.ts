@@ -300,3 +300,11 @@ describe('ada göre tür', () => {
     expect(kategoriOv(['travel_and_transportation', 'fueling_station'])).toBe('yakit');
   });
 });
+
+import { bolgeFavorileri } from '../src/ortak';
+describe('tavsiye', () => {
+  const y = (id: string, lat: number, kat = 'restoran') => ({ id, ad: id, kat, lat, lon: 29 }) as TamYer;
+  const l = [y('a', 41), y('b', 41.004), y('c', 41.05), y('d', 41.001, 'kafe')], f = (t: Record<string, number>) => bolgeFavorileri(l, t).map((x) => x.id);
+  it('az tavsiyeyle favori denmez', () => expect(f({ a: 4, b: 1 })).toEqual([]));
+  it('kendi türünde çevrenin birincisi seçilir', () => { expect(f({ a: 9, b: 6, c: 5, d: 5 })).toEqual(['a', 'c', 'd']); expect(f({ a: 7, b: 7 })).toEqual([]); });
+});

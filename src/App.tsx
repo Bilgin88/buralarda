@@ -4,7 +4,7 @@ import { duzle } from './ad';
 import { aramaPuani, aramaSuz, kelimeler } from './ara';
 import { Sayfa } from './Sayfa';
 import { KAT, MENU, TUMU_IKON, YEMEKLER, mutfakListe, yerTuru, type Kat } from './kategoriler';
-import { bekleyenleriGonder, bildir, herkesIcinKapali, ortakOku, ortakVar, yerEkle, type Sayi } from './ortak';
+import { FAVORI_ESIGI, bekleyenleriGonder, bildir, bolgeFavorileri, tavsiyeGonder, herkesIcinKapali, ortakOku, ortakVar, yerEkle, type Sayi } from './ortak';
 import { adOzu } from './ad';
 import { googleKarti, googleVar } from './google';
 import { ILLER } from './iller';
@@ -105,6 +105,16 @@ export function App() {
   const [yerinde, setYerinde] = useState<string[]>(() => depo.oku('yerinde', []));
   /** Herkesin bildirimleri: yer → [kapanmış diyen, hâlâ yerinde diyen] */
   const [ortak, setOrtak] = useState<Record<string, Sayi>>({});
+  /** Yer → kaç farklı kişi tavsiye etti */
+  const [tavsiye, setTavsiye] = useState<Record<string, number>>({});
+  const [tavsiyem, setTavsiyem] = useState<string[]>(() => depo.oku('tavsiyem', []));
+  const [begenilen, setBegenilen] = useState(false);
+  const tavsiyeEt = async (y: Yer) => {
+    const ver = !tavsiyem.includes(y.id), yaz = (v: boolean) => setTavsiyem((e) => { const l = e.filter((x) => x !== y.id); if (v) l.push(y.id); depo.yaz('tavsiyem', l); return l; });
+    yaz(ver);
+    try { const n = await tavsiyeGonder(y, ver); setTavsiye((e) => ({ ...e, [y.id]: n })); }
+    catch (e) { yaz(!ver); setMesaj(e instanceof TypeError || (e as Error).name === 'TimeoutError' ? 'Tavsiyen gönderilemedi. İnternetini kontrol et.' : (e as Error).message); }
+  };
   const [isaret, setIsaret] = useState<Nokta | null>(null);
   const durumBildir = (y: Yer, durum: 'kapandi' | 'yerinde') => {
     const benim = durum === 'kapandi' ? kapandi : yerinde, geri = benim.includes(y.id);
@@ -137,6 +147,7 @@ export function App() {
     const s = await ortakOku(n, halka);
     if (!s) return;
     if (s.yerler.length) ekle(s.yerler);
+    if (Object.keys(s.tavsiye).length) setTavsiye((e) => ({ ...e, ...s.tavsiye }));
     if (Object.keys(s.bildirim).length) setOrtak((e) => ({ ...e, ...s.bildirim }));
   }, [ekle]);
   useEffect(() => { void bekleyenleriGonder(); }, []);
@@ -303,7 +314,8 @@ export function App() {
     }
     return m;
   }, [uygun, sayimLat, sayimLon]);
-  const gosterilen = useMemo(() => (kat === 'tumu' ? uygun : uygun.filter((k) => k.y.kat === kat)), [uygun, kat]);
+  const gosterilen = useMemo(() => (kat === 'tumu' ? uygun : uygun.filter((k) => k.y.kat === kat)).filter((k) => !begenilen || tavsiye[k.y.id] > 0), [uygun, kat, begenilen, tavsiye]);
+  const favoriler = useMemo(() => new Set(bolgeFavorileri(tumKartlar.filter((k) => tavsiye[k.y.id] > 0).map((k) => k.y), tavsiye).map((y) => y.id)), [tumKartlar, tavsiye]);
 
   const merkez = konum && !bolgeMod ? konum : odak;
   listede.current = mod === 'yakin' || mod === 'park';
@@ -320,9 +332,11 @@ export function App() {
     if (k.length) return gosterilen.map((x) => ({ ...x, mm: mesafe(merkez, x.y) })).filter((x) => x.mm < 25_000)
       .map((x) => ({ ...x, m: uzaklik(x.y), sira: x.mm + ((aramaPuani(x.y, k) ?? 2) === 2 ? 3000 : 0) + (dogrulanmadi(x.y) ? 700 : 0) + (x.s.durum === 'kapali' ? 1500 : 0) }))
       .sort((a, b) => a.sira - b.sira).slice(0, 15);
+    // Beğenilenler tavsiye sayısına göre dizilir; kapalı olan da görünür.
+    if (begenilen) return gosterilen.map((k) => ({ ...k, mm: mesafe(merkez, k.y), m: uzaklik(k.y) })).filter((k) => k.mm < 5000).sort((a, b) => tavsiye[b.y.id] - tavsiye[a.y.id] || a.mm - b.mm).slice(0, 15);
     return gosterilen.filter((k) => k.s.durum !== 'kapali' && !(k.y.kat === 'eczane' && k.s.durum === 'bilinmiyor')).map((k) => ({ ...k, sira: mesafe(merkez, k.y) + GUVEN[k.s.durum], m: uzaklik(k.y) }))
       .sort((a, b) => a.sira - b.sira).slice(0, 15);
-  }, [mod, gosterilen, aranan, favori, konum, merkez.lat, merkez.lon]); // eslint-disable-line
+  }, [mod, gosterilen, aranan, favori, begenilen, tavsiye, konum, merkez.lat, merkez.lon]); // eslint-disable-line
 
   interface ParkSatir extends Nokta { id: string; ad: string; alt: string; sag: string; sagAlt: string; renk: string; not: string }
   const parklar = useMemo<ParkSatir[]>(() => {
@@ -374,8 +388,9 @@ export function App() {
       return { id: k.y.id, lat: k.y.lat, lon: k.y.lon, no: String(i + 1), etiket: k.y.ad, sadeceNo: true, renk: r[0], yazi: r[1] };
     });
     if (mod === 'park') return parklar.map((p, i) => ({ id: p.id, lat: p.lat, lon: p.lon, no: String(i + 1), etiket: p.sag, sadeceNo: p.renk === '#E8743B', renk: p.renk, yazi: p.renk === '#E8743B' ? '#10233F' : '#fff' }));
-    return [];
-  }, [mod, yakin, parklar]);
+    // Haritada her türün, çevresinde en çok tavsiye edileni yıldızla durur.
+    return gosterilen.filter((k) => favoriler.has(k.y.id)).map((k) => ({ id: k.y.id, lat: k.y.lat, lon: k.y.lon, no: '★', etiket: k.y.ad, renk: '#FFCB3D', yazi: '#10233F' }));
+  }, [mod, yakin, parklar, gosterilen, favoriler]);
 
   const secYer = useMemo(() => (secId ? tekil.find((y) => y.id === secId) || yerler.get(secId) || favori.find((y) => y.id === secId) : undefined), [secId, tekil, yerler, favori]);
   const secili = useMemo<Kart | null>(() => (secYer ? { y: secYer, s: oyluSaat(secYer, simdi, acikOylari, nobetMerkez) } : null), [secYer, simdi, acikOylari, nobetMerkez]);
@@ -392,11 +407,11 @@ export function App() {
     else if (location.hash && !yukleniyor) history.replaceState(history.state, '', location.pathname + location.search);
   }, [secYer, yukleniyor]);
   const ekleAc = () => { const n = konum || (mod === 'harita' && gor ? gor.merkez : odak); setSecId(null); setOneriNo(null); setMod('ekle'); setIsaret({ lat: n.lat, lon: n.lon }); git(n, 18); };
-  const modSec = (m: Mod) => { setIsaret(null); if (m !== mod) bakilanaGore(); if (m !== mod && mod === 'harita' && gor) setOdak(gor.merkez); setMod(m); setSecId(null); setOneriNo(null); setParkSec(null); };
+  const modSec = (m: Mod) => { setIsaret(null); if (m !== 'yakin' || mod === 'yakin') setBegenilen(false); if (m !== mod) bakilanaGore(); if (m !== mod && mod === 'harita' && gor) setOdak(gor.merkez); setMod(m); setSecId(null); setOneriNo(null); setParkSec(null); };
   // Yazmaya başlayınca sonuç listesi kendiliğinden açılır; seçili kategori aramayı daraltmaz.
   const araYaz = (t: string) => {
     if (t.trim() && !ara.trim()) { setKat('tumu'); setKarsila(false); }
-    setAra(t); setSecId(null); setOneriNo(null); setIsaret(null);
+    setAra(t); setSecId(null); setOneriNo(null); setIsaret(null); setBegenilen(false);
     if (t.trim().length >= 2 && !/^(oto)?park( yeri| yerleri)?$/.test(duzle(t.trim()))) { if (mod !== 'yakin') { bakilanaGore(); if (mod === 'harita' && gor) setOdak(gor.merkez); setMod('yakin'); } }
     else if (mod !== 'harita' && !(mod === 'yakin' && t.trim())) setMod('harita'); // metin değiştirilirken tek harfe düşünce liste kapanıp açılmaz
   };
@@ -440,7 +455,8 @@ export function App() {
     return () => { removeEventListener('popstate', geri); removeEventListener('keydown', tus); };
   }, []);
 
-  const katSec = (k: Kat | 'tumu', m: Mod = k === 'eczane' && nobetVakti(simdi) ? 'yakin' : mod === 'park' || mod === 'favori' || mod === 'ekle' ? 'harita' : mod) => { setKat(k); setAra(''); modSec(m); };
+  const katSec = (k: Kat | 'tumu', m: Mod = k === 'eczane' && nobetVakti(simdi) ? 'yakin' : mod === 'park' || mod === 'favori' || mod === 'ekle' ? 'harita' : mod) => { const kal = begenilen && mod === 'yakin' && m === 'yakin'; setKat(k); setAra(''); modSec(m); if (kal) setBegenilen(true); };
+  const begenilenAc = () => { if (begenilen) { modSec('harita'); return; } setAra(''); if (mod !== 'yakin') modSec('yakin'); setSecId(null); setBegenilen(true); };
   const paylas = async (y: Yer) => {
     const url = `${location.origin}${location.pathname}#yer=${y.id}&k=${y.lat},${y.lon}`;
     try {
@@ -485,10 +501,11 @@ export function App() {
   const bolgeEksik = !!bolge && canliGerek(bolge) && !(gor && isletmeVar(gor.merkez));
   const seciliId = secili?.y.id;
   const haritaNumaralari = useMemo(() => (seciliId ? numaralar.filter((n) => n.id !== seciliId) : numaralar), [numaralar, seciliId]);
-  const haritaYerleri = mod === 'harita' || mod === 'ekle' ? gosterilen : BOS;
+  // Yıldızlı yer kendi iğnesiyle durur, balonu ikinci kez çizilmez.
+  const haritaYerleri = useMemo(() => (mod === 'harita' && favoriler.size ? gosterilen.filter((k) => !favoriler.has(k.y.id)) : mod === 'harita' || mod === 'ekle' ? gosterilen : BOS), [mod, gosterilen, favoriler]);
   // Kişi haritayı kendisi kaydırdıysa kadraj ona bırakılır.
   const sonKadraj = useRef('');
-  const kadraj = mod === 'harita' || mod === 'ekle' || !numaralar.length ? '' : [mod === 'favori' ? 'favori' + favori.length : mod, mod === 'park' ? parkSekme : aramaVar ? `ara${aranan.trim()}${aramaTur.durum === 'suruyor' ? '' : aramaTur.no}` : kat, kadrajNo].join('|');
+  const kadraj = mod === 'harita' || mod === 'ekle' || !numaralar.length ? '' : [mod === 'favori' ? 'favori' + favori.length : mod, mod === 'park' ? parkSekme : aramaVar ? `ara${aranan.trim()}${aramaTur.durum === 'suruyor' ? '' : aramaTur.no}` : kat + begenilen, kadrajNo].join('|');
   if (!elleGezdi) sonKadraj.current = kadraj;
   const bolgeNot = bolgeMod && konum ? <div className="bolge-not"><span>Haritada baktığın bölge</span><button onClick={banaGore}>Bana göre</button></div> : null;
   const parkSecili = parklar.find((p) => p.id === parkSec) || parklar[0];
@@ -498,26 +515,28 @@ export function App() {
           {parkSecili.id[0] === 's' && <div className="oy"><span>{parkSecili.ad} nasıldı?</span><button aria-pressed={parkOylari[parkSecili.id] === 'no'} onClick={() => parkOyla(parkSecili.id, 'no')}>Ücretsiz</button><button onClick={() => { parkOyla(parkSecili.id, 'yes'); setParkSec(null); }}>Ücretli ya da yasak</button></div>}
           <div className="dugmeler"><a className="ana" href={yolTarifi(parkSecili, false)} target="_blank" rel="noreferrer">Yol tarifi</a>
             <button onClick={() => arabaKoy(konum || { lat: parkSecili.lat, lon: parkSecili.lon })}>Park ettim</button></div></div>;
-  const panel: ReactNode = secili ? <YerKarti k={secili} konum={konum} favori={favori.some((x) => x.id === secili.y.id)} kapat={() => setSecId(null)} favoriDegis={favoriDegis} paylas={paylas} oy={acikOylari[secili.y.id]} oyla={acikOyla} kapandi={kapandi.includes(secili.y.id)} yerinde={yerinde.includes(secili.y.id)} sayi={ortak[secili.y.id]} durumBildir={durumBildir} />
+  const panel: ReactNode = secili ? <YerKarti k={secili} konum={konum} favori={favori.some((x) => x.id === secili.y.id)} kapat={() => setSecId(null)} favoriDegis={favoriDegis} paylas={paylas} oy={acikOylari[secili.y.id]} oyla={acikOyla} kapandi={kapandi.includes(secili.y.id)} yerinde={yerinde.includes(secili.y.id)} sayi={ortak[secili.y.id]} durumBildir={durumBildir} tavsiyeSayi={tavsiye[secili.y.id] || 0} tavsiyem={tavsiyem.includes(secili.y.id)} favorisi={favoriler.has(secili.y.id)} tavsiyeEt={tavsiyeEt} />
     : mod === 'ekle' && isaret ? <EkleFormu ilkAd={ara.trim()} ilkKat={kat === 'tumu' ? '' : kat} isaret={isaret} yakindakiler={tekil} kapat={() => modSec('harita')} ac={(id) => { modSec('harita'); yerAc(id); }}
       eklendi={(y, vardi) => { ekle([y]); setAra(''); setKat('tumu'); modSec('harita'); setSecId(y.id); setMesaj(vardi ? 'Bu yer daha önce eklenmiş.' : 'Teşekkürler, eklendi. Artık herkes görebilir.'); }} />
     : mod === 'yakin' || mod === 'favori' ? (
       <section className="kart liste-kart" aria-label="En yakın yerler">
-        <Baslik kapat={() => modSec('harita')}>{mod === 'favori' ? 'Kaydettiklerim' : kat === 'eczane' && nobetVakti(simdi) ? 'Nöbetçi eczaneler' : ara.trim() ? `“${ara.trim()}” sonuçları` : kat === 'tumu' ? (bolgeMod ? 'Bu bölgedeki yerler' : 'Sana en yakın yerler') : `En yakın: ${kucuk(KAT[kat].ad)}`}</Baslik>
+        <Baslik kapat={() => modSec('harita')}>{mod === 'favori' ? 'Kaydettiklerim' : begenilen && !ara.trim() ? 'En çok tavsiye edilenler' : kat === 'eczane' && nobetVakti(simdi) ? 'Nöbetçi eczaneler' : ara.trim() ? `“${ara.trim()}” sonuçları` : kat === 'tumu' ? (bolgeMod ? 'Bu bölgedeki yerler' : 'Sana en yakın yerler') : `En yakın: ${kucuk(KAT[kat].ad)}`}</Baslik>
         {mod === 'yakin' && bolgeNot}
-        {!(mod === 'yakin' && bolgeNot) && <p className="aciklama">{mod === 'favori' ? 'Yalnızca bu cihazda saklanır.' : aramaVar ? (aramaTur.durum === 'suruyor' ? 'Çevrende aranıyor…' : konum ? 'Yakından uzağa. Kesin olanlar öne alınır.' : 'Haritanın ortasına göre, yakından uzağa. Kesin olanlar öne alınır.') : konum ? 'Yakından uzağa. Açık olduğu bilinenler öne alınır.' : 'Haritanın ortasına göre sıralandı. Konumunu açarsan sana göre sıralarız.'}</p>}
+        {!(mod === 'yakin' && bolgeNot) && <p className="aciklama">{mod === 'favori' ? 'Yalnızca bu cihazda saklanır.' : aramaVar ? (aramaTur.durum === 'suruyor' ? 'Çevrende aranıyor…' : konum ? 'Yakından uzağa. Kesin olanlar öne alınır.' : 'Haritanın ortasına göre, yakından uzağa. Kesin olanlar öne alınır.') : begenilen ? 'Buralarda kullanıcılarının beğendikleri, çoktan aza.' : konum ? 'Yakından uzağa. Açık olduğu bilinenler öne alınır.' : 'Haritanın ortasına göre sıralandı. Konumunu açarsan sana göre sıralarız.'}</p>}
         {yakin.length ? <ol className="liste">{yakin.map((k, i) => (
           <li key={k.y.id}><button onClick={() => yerAc(k.y.id)}>
             <i style={{ background: numaralar[i]?.renk, color: numaralar[i]?.yazi }}>{i + 1}</i>
-            <span><b>{k.y.ad}</b><small>{yerTuru(k.y.kat, k.y.tur)}{konum || aramaVar ? `, ${yuruKisa(k.m)}` : ''}{dogrulanmadi(k.y) && <><br />Gitmeden önce ara</>}</small></span>
+            <span><b>{k.y.ad}</b><small>{yerTuru(k.y.kat, k.y.tur)}{konum || aramaVar ? `, ${yuruKisa(k.m)}` : ''}{dogrulanmadi(k.y) && <><br />Gitmeden önce ara</>}{tavsiye[k.y.id] > 0 && <><br /><b className="yildiz">★ {tavsiye[k.y.id]} tavsiye{favoriler.has(k.y.id) ? ', çevrenin favorisi' : ''}</b></>}</small></span>
             <em style={{ color: DURUM_RENK[k.s.durum] }}>{k.s.kisa}</em>
           </button></li>))}</ol>
           : kat === 'eczane' && mod === 'yakin' && nobetVakti(simdi) ? <p className="bos">Yakında nöbetçi eczane bulamadık ya da nöbet listesi şu an yanıt vermiyor. Resmî listeye <a href="https://www.turkiye.gov.tr/saglik-titck-nobetci-eczane-sorgulama" target="_blank" rel="noreferrer">e-Devlet’ten</a> bakabilirsin. Acil durumda 112.</p>
+          : begenilen && !aramaVar ? <div className="bos"><p>Bu bölgede henüz tavsiye yok.</p><p className="aciklama">Beğendiğin bir yerin kartında “Tavsiye et”e bas. {FAVORI_ESIGI} farklı kişi tavsiye edince çevrenin en beğenileni haritada yıldızla görünür.</p></div>
           : aramaVar && acikOlan && aramaTur.durum !== 'suruyor' ? <div className="bos">Şu an açık sonuç yok. <button className="baglanti" onClick={() => setAcikOlan(false)}>Kapalıları da göster</button></div>
           : aramaVar ? <p className="bos">{aramaTur.durum === 'suruyor' ? 'Aranıyor…' : aramaTur.durum === 'hata' ? 'Arama tamamlanamadı, internetini kontrol et.' : 'Yaklaşık 14 km içinde bu adla kayıtlı yer bulamadık.'}</p>
           : <p className="bos">{yukleniyor ? 'Dükkanlar yükleniyor…' : 'Bu bölgede uygun yer bulunamadı.'}</p>}
-        {ortakVar && mod === 'yakin' && !(kat === 'eczane' && nobetVakti(simdi)) && <button className="ekle-dugme" onClick={ekleAc}>{ara.trim() ? `“${ara.trim()}” burada yok mu? Ekle` : 'Eksik yer ekle'}</button>}
-        {yakin.some((k) => k.y.nobet) ? <NobetKaynak iki={yakin.some((k) => k.y.id[0] === 't')} /> : aramaVar ? <p className="dipnot">Kaynaklarımızda her dükkan yok. Aradığını göremediysen <a href={googleAra(ara.trim(), merkez, 14)} target="_blank" rel="noreferrer">Google Haritalar’da ara</a>.</p> : <p className="dipnot">Fiyat ve puan için henüz verimiz yok, bu yüzden sıralamaya katmıyoruz.</p>}
+        {ortakVar && mod === 'yakin' && !begenilen && !(kat === 'eczane' && nobetVakti(simdi)) && <button className="ekle-dugme" onClick={ekleAc}>{ara.trim() ? `“${ara.trim()}” burada yok mu? Ekle` : 'Eksik yer ekle'}</button>}
+        {begenilen && !aramaVar && <a className="ekle-dugme" href={googleAra(kat === 'tumu' ? 'restoran' : KAT[kat].tekil, merkez, 15)} target="_blank" rel="noreferrer">Google puanlarına bak</a>}
+        {begenilen && !aramaVar ? <p className="dipnot">Yalnızca Buralarda kullanıcılarının tavsiyeleri sayılır. Reklam ya da ücretli sıralama yoktur.</p> : yakin.some((k) => k.y.nobet) ? <NobetKaynak iki={yakin.some((k) => k.y.id[0] === 't')} /> : aramaVar ? <p className="dipnot">Kaynaklarımızda her dükkan yok. Aradığını göremediysen <a href={googleAra(ara.trim(), merkez, 14)} target="_blank" rel="noreferrer">Google Haritalar’da ara</a>.</p> : <p className="dipnot">Fiyat ve puan için henüz verimiz yok, bu yüzden sıralamaya katmıyoruz.</p>}
       </section>
     ) : mod === 'park' ? (
       <section className="kart liste-kart" aria-label="Park yeri">
@@ -548,10 +567,11 @@ export function App() {
         <button className="il" onClick={() => setIller(true)}>İl seç <span>81 il</span></button>
         <div className="menu-liste">
           <KatDugme ad="Tümü" yol={TUMU_IKON} renk="#10233F" sayi={sayilar.get('tumu') || 0} acik={kat === 'tumu' && mod !== 'park' && mod !== 'favori'} sec={() => katSec('tumu')} />
+          {ortakVar && <KatDugme ad="Tavsiyeler" yol="M12 3l2.7 5.7 6.3 .8-4.6 4.3 1.2 6.2L12 17l-5.6 3 1.2-6.2L3 9.5l6.3-.8z" renk="#9A6B00" sayi={Object.values(tavsiye).filter((n) => n > 0).length} acik={begenilen} sec={begenilenAc} />}
           {favori.length > 0 && <KatDugme ad="Kaydettiklerim" yol={KALP} renk="#C02672" sayi={favori.length} acik={mod === 'favori'} sec={() => modSec('favori')} />}
           {MENU.map((k) => <KatDugme key={k} ad={KAT[k].ad} yol={KAT[k].ikon} renk={KAT[k].renk} sayi={sayilar.get(k) || 0} acik={kat === k && mod !== 'park' && mod !== 'favori'} sec={() => katSec(k)} />)}
         </div>
-        <div className="menu-alt"><button aria-pressed={mod === 'yakin'} onClick={() => modSec(mod === 'yakin' ? 'harita' : 'yakin')}>En yakın</button><button aria-pressed={mod === 'park'} onClick={() => modSec(mod === 'park' ? 'harita' : 'park')}>Park yeri</button></div>
+        <div className="menu-alt"><button aria-pressed={mod === 'yakin' && !begenilen} onClick={() => modSec(mod === 'yakin' && !begenilen ? 'harita' : 'yakin')}>En yakın</button><button aria-pressed={mod === 'park'} onClick={() => modSec(mod === 'park' ? 'harita' : 'park')}>Park yeri</button></div>
       </nav>
 
       <header className="ust">
@@ -564,7 +584,8 @@ export function App() {
         <div className="cipler">
           {konumDugme('cip')}
           <button className="sari" aria-pressed={mod === 'park'} onClick={() => modSec(mod === 'park' ? 'harita' : 'park')}>Park</button>
-          <button className="sari" aria-pressed={mod === 'yakin'} onClick={() => modSec(mod === 'yakin' ? 'harita' : 'yakin')}>En yakın</button>
+          <button className="sari" aria-pressed={mod === 'yakin' && !begenilen} onClick={() => modSec(mod === 'yakin' && !begenilen ? 'harita' : 'yakin')}>En yakın</button>
+          {ortakVar && <button aria-pressed={begenilen} onClick={begenilenAc}>★ Tavsiyeler</button>}
           <button onClick={() => setIller(true)}>81 il</button>
           {favori.length > 0 && <button aria-pressed={mod === 'favori'} onClick={() => modSec(mod === 'favori' ? 'harita' : 'favori')}><Ikon yol={KALP} renk={mod === 'favori' ? '#FFCB3D' : '#C02672'} boy={19} />Kaydettiklerim</button>}
           {(['tumu', ...MENU] as const).map((k) => <button key={k} aria-pressed={kat === k && mod !== 'park' && mod !== 'favori'} onClick={() => katSec(k)}>
@@ -584,7 +605,7 @@ export function App() {
 
       <button className="konum-dugme" onClick={() => (konum && listede.current ? banaGore() : konumAl(true))} aria-label="Konumuma git"><Ikon yol="M12 3v3M12 18v3M3 12h3M18 12h3M12 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10" renk="#10233F" boy={24} /></button>
 
-      {panel && <Sayfa anahtar={secili ? secili.y.id : mod === 'ekle' && isaret ? `ekle${isaret.lat},${isaret.lon}` : [mod, kat, parkSekme, parkSec].join('|')} kucult={kucult}>{panel}</Sayfa>}
+      {panel && <Sayfa anahtar={secili ? secili.y.id : mod === 'ekle' && isaret ? `ekle${isaret.lat},${isaret.lon}` : [mod, kat, begenilen, parkSekme, parkSec].join('|')} kucult={kucult}>{panel}</Sayfa>}
 
       {oneriNo !== null && !secili && mod === 'harita' && oner && !yukleniyor && (
         <section className="oneri" aria-label="Sana önerimiz">
@@ -686,9 +707,10 @@ const KatDugme = ({ ad, yol, renk, sayi, acik, sec }: { ad: string; yol: string;
   <button aria-pressed={acik} onClick={sec}><i style={{ background: renk }}><Ikon yol={yol} /></i><span>{ad}</span><small>{sayi.toLocaleString('tr-TR')}</small></button>
 );
 
-function YerKarti({ k: { y, s }, konum, favori, kapat, favoriDegis, paylas, oy, oyla, kapandi, yerinde, sayi, durumBildir }: {
+function YerKarti({ k: { y, s }, konum, favori, kapat, favoriDegis, paylas, oy, oyla, kapandi, yerinde, sayi, durumBildir, tavsiyeSayi, tavsiyem, favorisi, tavsiyeEt }: {
   k: Kart; konum: Nokta | null; favori: boolean; kapat: () => void; favoriDegis: (y: Yer) => void; paylas: (y: Yer) => void;
   oy?: AcikOyu; oyla: (id: string, acik: boolean) => void; kapandi: boolean; yerinde: boolean; sayi?: Sayi; durumBildir: (y: Yer, d: 'kapandi' | 'yerinde') => void;
+  tavsiyeSayi: number; tavsiyem: boolean; favorisi: boolean; tavsiyeEt: (y: Yer) => void;
 }) {
   const simdi = new Date();
   const yil = /^\d{4}/.exec(y.beri || '')?.[0];
@@ -701,7 +723,8 @@ function YerKarti({ k: { y, s }, konum, favori, kapat, favoriDegis, paylas, oy, 
       <button className="kapat" onClick={kapat} aria-label="Kapat"><Ikon yol="M6 6l12 12M18 6L6 18" renk="#10233F" boy={22} /></button>
       <Cephe kat={y.kat} />
       <div className="kart-ic">
-        <div><h1>{y.ad}</h1><p className="alt">{yerTuru(y.kat, y.tur)}{konum ? `, ${yuru(mesafe(konum, y))}` : ''}</p></div>
+        <div><h1>{y.ad}</h1><p className="alt">{yerTuru(y.kat, y.tur)}{konum ? `, ${yuru(mesafe(konum, y))}` : ''}</p>{favorisi && <p className="favorisi">★ Çevrenin en çok tavsiye edileni</p>}</div>
+        {ortakVar && /^[nwrouz]/.test(y.id) && <div className="tavsiye"><button aria-pressed={tavsiyem} onClick={() => tavsiyeEt(y)}>{tavsiyem ? '★ Tavsiye ettin' : '☆ Tavsiye et'}</button><small>{tavsiyeSayi ? `${tavsiyeSayi} kişi tavsiye ediyor` : 'Gittin ve beğendin mi?'}</small></div>}
         <div className="saat">
           <b style={{ color: DURUM_RENK[s.durum] }}>{s.uzun}</b>
           {s.aralik.length > 0 && <div className="cubuk" aria-hidden="true">{s.aralik.map((a, i) => <i key={i} style={{ left: a.sol + '%', width: a.en + '%' }} />)}<u style={{ left: ((simdi.getHours() * 60 + simdi.getMinutes()) / 1440) * 100 + '%' }} /></div>}
