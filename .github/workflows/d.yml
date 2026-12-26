@@ -1,0 +1,18 @@
+name: deneme
+on: { push: { branches: [deneme-otoyol] } }
+permissions: { contents: read }
+jobs:
+  kgm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+      - run: node kgm.mjs
+  yol:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+      - run: bash yol.sh
