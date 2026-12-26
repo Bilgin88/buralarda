@@ -73,10 +73,12 @@ export function Harita(o: Ozellik) {
       await Promise.all([document.fonts?.load('700 13.5px Figtree'), document.fonts?.load('600 12px Figtree')]).catch(() => {});
       if (iptal || !kutu.current) return;
       const h = son.current.hedef;
-      m = new MLMap({
-        container: kutu.current, style: stil,
-        center: [h.lon, h.lat], zoom: h.zoom ?? 16, pitch: 50, bearing: -18, maxPitch: 65, attributionControl: false
-      });
+      try {
+        m = new MLMap({
+          container: kutu.current, style: stil,
+          center: [h.lon, h.lat], zoom: h.zoom ?? 16, pitch: 50, bearing: -18, maxPitch: 65, attributionControl: false
+        });
+      } catch { setHata(true); return; } // cihaz harita çizimini (WebGL) desteklemiyor
       harita.current = m;
       // Harita servisi yolda bozulursa (karolar art arda gelmezse) öteki ücretsiz haritaya geçilir.
       let hatali = 0, denenen = 1, geciliyor = false;
@@ -281,7 +283,7 @@ export function Harita(o: Ozellik) {
   return (
     <>
       <div ref={kutu} className="harita" role="region" aria-label="Harita" />
-      {hata && <div className="harita-hata" role="alert">Harita yüklenemedi. İnternet bağlantını kontrol edip sayfayı yenile.</div>}
+      {hata && <div className="harita-hata" role="alert">Harita bu cihazda açılamadı. İnternetini kontrol edip sayfayı yenile. Arama ve listeler yine de çalışır.</div>}
     </>
   );
 }

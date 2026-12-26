@@ -172,7 +172,7 @@ export function App() {
     (async () => {
       const paylasilan = /^#yer=([nwr]\d+|[et]-?\d+|o[\da-f-]+|[uz][\w-]+)(?:&k=([\d.]+),([\d.]+))?$/.exec(location.hash);
       const verilen = paylasilan?.[2] ? { lat: +paylasilan[2], lon: +paylasilan[3] } : null, ilk = konumMu(verilen) ? verilen : null;
-      if (ilk) git(ilk, 17);
+      if (ilk) { git(ilk, 17); setOdak(ilk); }
       await bolgeYukle(cevre(ilk || acilisKonumu() || MODA, 0.004));
       if (paylasilan) { setSecId(paylasilan[1]); setKarsila(false); }
     })();
