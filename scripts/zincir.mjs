@@ -1,6 +1,7 @@
 // Zincirlerin kendi şube listeleri (AllThePlaces, CC0). Şirketlerin sitelerinden her hafta toplanır; saat ve telefon da içerir.
 import { cevir } from '../src/osm.js';
 import { duzle } from '../src/ad.ts';
+import { yerelCek } from './yerel.mjs';
 
 /** toplayıcı adı → o zincirin başka kaynaklardaki adını tanıyan kalıp (sade harfle). Kalıp yoksa yalnızca şube eklenir. */
 const LISTE = {
@@ -10,6 +11,12 @@ const LISTE = {
   arcelik_global_tr: null, erciyes_anadolu_holding_tr: null, ekomini_tr: null, kooperatifmarket_tr: null, turk_telekom_tr: null, vodafone_tr: null, mediamarkt_tr: null, desa_tr: null,
   bpet_tr: null, kadoil_tr: null, moil_tr: null, soil_tr: null, teco_tr: null, lukoil_tr: null, five_sarj_tr: null, hd_iskender_tr: null
 };
+/** Yerel zincirler: `kesin` adla eşleşip listede olmayan şube kapanmış sayılır; `ad` yalnızca `m` metre içindeki tekrarı ayıklar. */
+const YEREL = {
+  hakmar: { ad: /^hakmar\b/, kesin: /^hakmar e(x|k|ks)pres/, m: 100 },
+  ozkuruslar: { ad: /\boz ?kuruslar\b/, m: 400 }
+};
+const YEREL_BICIM = 1;
 const KOK = 'https://alltheplaces-data.openaddresses.io/runs/';
 /** Migros listesinde cumartesi satırı toplayıcıda düşüyor ("Mo-Fr,Su"); düz saatlerde her gün aynıdır, karışık olanlar güvenilmez. */
 export function saatDuzelt(kaynak, s) {
@@ -37,7 +44,7 @@ export async function zincirCek(eski) {
   let turlar;
   try { turlar = (await (await json('https://data.alltheplaces.xyz/runs/history.json')).json()).map((x) => x.run_id).filter((x) => /^20\d\d-/.test(x)).sort().reverse().slice(0, 8); } catch { turlar = []; }
   if (!turlar.length) return eski || { tur: '', zincir: {} };
-  if (eski?.tur === turlar[0]) return eski;
+  if (eski?.tur === turlar[0] && eski.yerel === YEREL_BICIM) return eski;
   const zincir = {};
   await Promise.all(Object.keys(LISTE).map(async (ad) => {
     const once = eski?.zincir[ad]?.length || 0;
@@ -49,12 +56,14 @@ export async function zincirCek(eski) {
     }
     if (once) zincir[ad] = eski.zincir[ad];
   }));
-  return { tur: turlar[0], zincir };
+  Object.assign(zincir, await yerelCek(eski?.zincir, turlar[0].slice(0, 7)));
+  return { tur: turlar[0], yerel: YEREL_BICIM, zincir };
 }
 
 /** Zincir adı taşıyan başka kaynak kaydı: 'ayni' (resmî şube var, tekrar), 'yok' (resmî listede yok, kapanmış olabilir), null (zincir değil) */
 export function zincirDenetci(veri) {
-  const kural = Object.entries(LISTE).filter(([ad, r]) => r && (veri.zincir[ad]?.length || 0) >= 15).map(([ad, r]) => {
+  const hepsi = [...Object.entries(LISTE).map(([ad, r]) => [ad, { ad: r, kesin: r, m: 400 }]), ...Object.entries(YEREL)];
+  const kural = hepsi.filter(([ad, k]) => k.ad && (veri.zincir[ad]?.length || 0) >= 15).map(([ad, r]) => {
     const izgara = new Map();
     for (const y of veri.zincir[ad]) { const k = `${Math.floor(y.lat / 0.01)}_${Math.floor(y.lon / 0.01)}`; if (!izgara.has(k)) izgara.set(k, []); izgara.get(k).push(y); }
     return [r, izgara];
@@ -62,11 +71,12 @@ export function zincirDenetci(veri) {
   return (y) => {
     if (y.kat === 'otopark' || y.kat === 'sokak' || y.kat === 'tuvalet') return null;
     const ad = duzle(y.ad).replace(/[^a-z0-9]+/g, ' ').trim();
-    for (const [r, izgara] of kural) if (r.test(ad)) {
+    for (const [r, izgara] of kural) if (r.ad.test(ad)) {
+      const kesin = r.kesin?.test(ad), enCok = kesin ? 400 : r.m;
       const a = Math.floor(y.lat / 0.01), b = Math.floor(y.lon / 0.01);
       for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) for (const x of izgara.get(`${a + i}_${b + k}`) || [])
-        if (Math.hypot((x.lat - y.lat) * 111_200, (x.lon - y.lon) * 85_000) < 400) return 'ayni';
-      return 'yok';
+        if (Math.hypot((x.lat - y.lat) * 111_200, (x.lon - y.lon) * 85_000) < enCok) return 'ayni';
+      return kesin ? 'yok' : null;
     }
     return null;
   };

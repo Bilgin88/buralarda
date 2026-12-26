@@ -308,3 +308,24 @@ describe('tavsiye', () => {
   it('az tavsiyeyle favori denmez', () => expect(f({ a: 4, b: 1 })).toEqual([]));
   it('kendi türünde çevrenin birincisi seçilir', () => { expect(f({ a: 9, b: 6, c: 5, d: 5 })).toEqual(['a', 'c', 'd']); expect(f({ a: 7, b: 7 })).toEqual([]); });
 });
+
+import { OZKURUSLAR, konumlar, ozkurusBirlestir, yerYap } from '../scripts/yerel.mjs';
+describe('yerel zincirler', () => {
+  it('harita bağlantılarından konum okur', () => {
+    expect(konumlar('<a href="https://www.google.com/maps?q=39.9166,30.0156&amp;hl=tr;z=14"><iframe src="https://www.google.com/maps?q=39.9166,30.0156&hl=tr">')).toEqual([[39.9166, 30.0156]]);
+    expect(konumlar('"https://www.google.com/maps/place/X/@41.00816,29.2383,17z/data=!3m1!3d41.0081!4d29.2391" "https://www.google.com/maps/@41.02,29.1,17z" "https://www.google.com/maps?q=0,0"')).toEqual([[41.0081, 29.2391], [41.02, 29.1]]);
+  });
+  it('sayfadan kalkan şube silinir, yeni şube eklenir, sayfa okunamazsa bilinen liste kalır', () => {
+    const k = OZKURUSLAR.slice(1).map((s) => [s[0], s[1]] as [number, number]);
+    const { l, okundu } = ozkurusBirlestir([...k, [41.2, 29.5]], '2027-01');
+    expect(okundu).toBe(true); expect(l).toHaveLength(OZKURUSLAR.length); expect(l.some((y) => y.lat === OZKURUSLAR[0][0])).toBe(false);
+    expect(ozkurusBirlestir([], '2027-01').l).toHaveLength(OZKURUSLAR.length);
+    expect(new Set(l.map((y) => y.id)).size).toBe(l.length);
+  });
+  it('Hakmar Express listede yoksa zayıf, düz Hakmar yalnızca aynı yerdeyse tekrar', () => {
+    const d = zincirDenetci({ zincir: { hakmar: Array.from({ length: 20 }, (_, i) => yerYap('hakmar', 'Hakmar Express', '', '2026-12', [41 + i * 0.02, 29], '')) } });
+    const y = (ad: string, lat: number) => ({ id: 'n1', kat: 'market', ad, lat, lon: 29 });
+    expect(d(y('Hakmar Ekspres', 41.003))).toBe('ayni'); expect(d(y('Hakmar Express', 41.01))).toBe('yok');
+    expect(d(y('Hakmar', 41.0005))).toBe('ayni'); expect(d(y('Hakmar', 41.003))).toBeNull();
+  });
+});

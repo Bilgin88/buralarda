@@ -750,7 +750,7 @@ function YerKarti({ k: { y, s }, konum, favori, kapat, favoriDegis, paylas, oy, 
         <div className="dugmeler ince"><a href={googleYorum(y)} target="_blank" rel="noreferrer">Google Haritalar</a><button onClick={() => paylas(y)}>Paylaş</button></div>
         {y.nobet && <NobetKaynak iki={y.id[0] === 't'} />}
         {y.id[0] === 'u' && <p className="dipnot">Bu yeri bir kullanıcı ekledi{y.z && `, ${ayYaz(y.z)}`}. Doğrulanmadı.</p>}
-        {y.id[0] === 'z' && <p className="dipnot">Kaynak: zincirin kendi şube listesi (AllThePlaces){y.z && `, ${ayYaz(y.z)}`}.</p>}
+        {y.id[0] === 'z' && <p className="dipnot">Kaynak: zincirin kendi şube listesi{/^z(hakmar|ozkuruslar)-/.test(y.id) ? '' : ' (AllThePlaces)'}{y.z && `, ${ayYaz(y.z)}`}.</p>}
         {!/^[etuz]/.test(y.id) && <p className="dipnot">{y.z && `Son güncelleme: ${ayYaz(y.z)}. `}{y.g === undefined && dogrulanmadi(y) && 'Uzun süredir güncellenmemiş, kapanmış olabilir. '}{y.g !== undefined ? <>Kaynak: Overture Maps (Meta, Microsoft, Foursquare). {dogrulanmadi(y) ? 'Bu yer doğrulanmadı; taşınmış ya da kapanmış olabilir.' : `Bu yerin var olma güveni %${y.g}.`}</> : <>Kaynak: OpenStreetMap{veriTarihi() && `, ${new Date(veriTarihi()).toLocaleDateString('tr-TR')}`}. Bilgi yanlışsa <a href={osmAdres(y.id)} target="_blank" rel="noreferrer">buradan düzeltebilirsin</a>.</>}</p>}
       </div>
     </section>
