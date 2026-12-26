@@ -329,3 +329,30 @@ describe('yerel zincirler', () => {
     expect(d(y('Hakmar', 41.0005))).toBe('ayni'); expect(d(y('Hakmar', 41.003))).toBeNull();
   });
 });
+
+import { readFileSync } from 'node:fs';
+import { gecerliTarife, kesim, paraYaz, sadelestir, zamBekleniyor } from '../src/otoyol.js';
+import { fark } from '../scripts/durum.mjs';
+describe('ücretli yollar', () => {
+  const v = JSON.parse(readFileSync('public/tarife.json', 'utf8')), t = { highway: 'motorway', toll: 'yes' };
+  it('tarife dosyası tam ve tutarlı', () => {
+    expect(v.gecisler).toHaveLength(23); expect(new Set(v.gecisler.map((g: any) => g.id)).size).toBe(23);
+    for (const g of v.gecisler) for (const x of g.tarife) { expect(x.gecerli).toMatch(/^20\d\d-\d\d-\d\d$/); expect(x.ucret).toHaveLength(6); const u = x.ucret.slice(0, 5).filter((n: any) => n !== null); expect([...u].sort((a: number, b: number) => a - b)).toEqual(u); expect(x.ucret[5]).toBeLessThan(x.ucret[0]); }
+  });
+  it('yeni tarife gününde kendiliğinden geçer', () => {
+    const g = { tarife: [{ gecerli: '2026-07-01', ucret: [1] }, { gecerli: '2027-01-01', ucret: [2] }] };
+    expect(gecerliTarife(g, '2026-12-31').ucret[0]).toBe(1); expect(gecerliTarife(g, '2027-01-01').ucret[0]).toBe(2);
+    expect(zamBekleniyor(v, '2026-12-31')).toBe(false); expect(zamBekleniyor({ kontrol: '2026-12-26', beklenen: '2027-01-01' }, '2027-01-01')).toBe(true);
+    expect(paraYaz(1170)).toBe('1.170 TL'); expect(paraYaz(257.4)).toBe('257,40 TL');
+  });
+  it('yol doğru tarife kesimine girer', () => {
+    expect(kesim({ ...t, ref: 'O-7' }, 41.1, 29.2)).toBe('kuzeycevre'); expect(kesim({ ...t, ref: 'O-21' }, 39, 33)).toBe('ankaranigde'); expect(kesim({ ...t, ref: 'O-32;E881' }, 38.3, 26.7)).toBe('izmircesme');
+    expect(kesim({ highway: 'motorway', ref: 'O-4' }, 41, 29)).toBeNull(); expect(kesim({ ...t, ref: 'O-31', name: 'Aydın-Denizli Otoyolu' }, 37.9, 28.5)).toBe('aydindenizli');
+    for (const [a, o] of [[41, 28.3], [41, 29.2], [40.8, 30]]) expect(v.gecisler.some((g: any) => g.id === kesim({ ...t, ref: 'O-7' }, a, o))).toBe(true);
+    expect(sadelestir([[0, 0], [1, 0.00001], [2, 0]])).toEqual([[0, 0], [2, 0]]); expect(sadelestir([[0, 0], [1, 1], [2, 0]])).toHaveLength(3);
+  });
+  it('kaynağı değişen aynı dükkan yeni sayılmaz', () => {
+    const f = fark(new Map([['a', ['Şok', 'market', 41, 29]], ['b', ['X', 'kafe', 41, 29]]]), new Map([['z', ['ŞOK', 'market', 41, 29]], ['c', ['Y', 'kafe', 41, 29]]]));
+    expect(f.eklenen.map((y: any) => y[0])).toEqual(['Y']); expect(f.kalkan.map((y: any) => y[0])).toEqual(['X']);
+  });
+});

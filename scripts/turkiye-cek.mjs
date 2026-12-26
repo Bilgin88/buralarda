@@ -3,13 +3,14 @@
 // Veri şüpheliyse (belirgin azalmışsa ya da bir il boşsa) eski dosyalara dokunmadan hata verir.
 import { execFileSync, spawn } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { AMENITY, KARO, SURUM, cevir, isparkCevir } from '../src/osm.js';
+import { kesim, sadelestir } from '../src/otoyol.js';
 import { ILLER } from '../src/iller.ts';
 import { zincirDenetci } from './zincir.mjs';
 
@@ -78,6 +79,25 @@ for (const [ad, l] of karolar) {
   dizin.karolar[ad] = yerler.length; toplam += yerler.length;
 }
 await writeFile(new URL('dizin.json', yeni), JSON.stringify(dizin));
+
+// Ücretli otoyolların çizgileri. Çizilemezse dünkü dosya kalır, dükkan verisini durdurmaz.
+try {
+  const yol = join(gecici, 'yol.osm.pbf'), cizgi = new Map();
+  osmium('tags-filter', '-o', yol, ham, 'w/toll=yes');
+  for (const s of execFileSync('osmium', ['export', yol, '-f', 'geojsonseq', '-x', 'print_record_separator=false', '--geometry-types=linestring'], { maxBuffer: 1 << 28 }).toString().split('\n')) {
+    if (!s) continue;
+    const { geometry: g, properties: t } = JSON.parse(s), o = g.coordinates[g.coordinates.length >> 1], k = kesim(t, o[1], o[0]);
+    if (!k) continue;
+    if (!cizgi.has(k)) cizgi.set(k, []);
+    cizgi.get(k).push(sadelestir(g.coordinates).map(([x, y]) => [+x.toFixed(4), +y.toFixed(4)]));
+  }
+  if (cizgi.size < 12) throw new Error(`yalnızca ${cizgi.size} kesim bulundu`);
+  await writeFile(new URL('otoyol.json', yeni), JSON.stringify([...cizgi].map(([k, c]) => ({ k, c }))));
+  console.log('Ücretli yollar: ' + [...cizgi].map(([k, c]) => `${k} ${c.length}`).join(', '));
+} catch (e) {
+  console.log('::warning::Ücretli yollar hazırlanamadı: ' + e.message);
+  await copyFile(new URL('otoyol.json', veri), new URL('otoyol.json', yeni)).catch(() => {});
+}
 
 // Yayından önce sağlama: bozuk ya da yarım veri canlıya çıkmasın.
 if (!process.argv[2]) {

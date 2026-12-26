@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Buralarda yönetim</title>
+<style>
+:root{--m:#10233f;--g:#4a5a72;--c:#d9e2ea;--s:#ffcb3d;color:var(--m);font:16px/1.5 Figtree,system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:#f5f8fa}main{max-width:1120px;margin:0 auto;padding:24px 16px 64px}
+header{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:baseline;justify-content:space-between;margin-bottom:20px}h1{font-size:28px;margin:0}h2{font-size:19px;margin:0 0 4px}
+a{color:#0b5cad}p{margin:0 0 12px;color:var(--g)}section{background:#fff;border-radius:16px;padding:20px;margin-bottom:16px}
+.iki{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px}.iki section{margin:0}.iki{margin-bottom:16px}
+.durum{font-size:22px;font-weight:700;color:var(--m);margin:0 0 4px}.sorun{background:#ffe3d1}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th{text-align:left;font-weight:600;color:var(--g);font-size:14px}td,th{padding:8px 8px 8px 0;border-bottom:1px solid var(--c);vertical-align:top}td.s,th.s{text-align:right;padding-right:0}tr:last-child td{border:0}
+.kay{overflow:auto;max-height:420px}button,select{font:inherit;font-weight:600;min-height:44px;padding:0 18px;border-radius:22px;border:0;background:var(--s);color:var(--m);cursor:pointer}select{background:#e8eff4}
+.sira{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}.iyi{color:#0a6b3d;font-weight:600}.kotu{color:#a8320a;font-weight:600}small{color:var(--g)}
+</style></head><body><main>
+<header><h1>Buralarda yönetim</h1><a href="./">Haritaya dön</a></header>
+<section id="ust"><p class="durum">Yükleniyor…</p></section>
+<section><h2>Bölgemi tara</h2><p>Bulunduğun yerin çevresinde her türden kaç kayıt olduğunu ve eksikleri gösterir. Konumun bu sayfadan çıkmaz.</p>
+<div class="sira"><button id="tara">Konumuma göre tara</button><select id="cap" aria-label="Uzaklık"><option value="1000">1 km</option><option value="2000" selected>2 km</option><option value="5000">5 km</option></select></div><div id="bolge" role="status"></div></section>
+<div class="iki"><section><h2>Türkiye geneli</h2><div class="kay" id="kat"></div></section><section><h2>Kaynaklar</h2><div class="kay" id="kaynak"></div></section></div>
+<section><h2>Son değişiklikler</h2><p id="degN"></p><div class="sira"><button id="ekB" aria-pressed="true">Eklenenler</button><button id="ciB" aria-pressed="false">Kalkanlar</button></div><div class="kay" id="deg"></div></section>
+<div class="iki"><section><h2>Güncelleme geçmişi</h2><div class="kay" id="gec"></div></section><section><h2>Zincir listeleri</h2><p>Şubeleri doğrudan şirketlerin kendi listesinden alınanlar.</p><div class="kay" id="zin"></div></section></div>
+</main><script>
+const $=i=>document.getElementById(i),J=u=>fetch(u,{cache:'no-cache'}).then(r=>r.ok?r.json():null).catch(()=>null),say=n=>n.toLocaleString('tr-TR'),e=t=>String(t).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const TUR={restoran:'Restoran',tatli:'Waffle ve tatlı',kafe:'Kafe',firin:'Fırın',kuafor:'Kuaför',nalbur:'Nalbur',magaza:'AVM ve mağaza',market:'Market ve manav',eczane:'Eczane',yakit:'Akaryakıt',sarj:'Araç şarj',tuvalet:'Tuvalet',otopark:'Otopark'};
+const ZAD={migros:'Migros',sok:'Şok',a101:'A101',hakmar:'Hakmar Express',ozkuruslar:'Özkuruşlar',arcelik_global:'Arçelik',erciyes_anadolu_holding:'İstikbal, Bellona',turk_telekom:'Türk Telekom',tavuk_dunyasi:'Tavuk Dünyası',usta_donerci:'Usta Dönerci',baydoner:'Baydöner',five_sarj:'5 Şarj',hd_iskender:'HD İskender',mcdonalds:"McDonald's",burger_king:'Burger King',carls_jr:"Carl's Jr."};
+const zad=a=>ZAD[a]||a.replace(/_/g,' ').replace(/^./,c=>c.toLocaleUpperCase('tr'));
+const ts=z=>new Date(z).toLocaleString('tr-TR',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'}),gn=z=>z?new Date(z).toLocaleDateString('tr-TR',{day:'numeric',month:'long',year:'numeric'}):'bilinmiyor';
+const tablo=(b,s)=>'<table><thead><tr>'+b.map(x=>`<th${x[1]?' class=s':''}>${x[0]}</th>`).join('')+'</tr></thead><tbody>'+s.map(r=>'<tr>'+r.map((h,i)=>`<td${b[i][1]?' class=s':''}>${h}</td>`).join('')+'</tr>').join('')+'</tbody></table>';
+const uz=(a,b,c,d)=>Math.hypot((a-c)*111200,(b-d)*111200*Math.cos(a*Math.PI/180)),harita=(la,lo)=>`https://www.openstreetmap.org/?mlat=${la}&mlon=${lo}#map=18/${la}/${lo}`;
+let D,G,mod='eklenen';
+const degYaz=()=>{ $('ekB').setAttribute('aria-pressed',mod==='eklenen');$('ciB').setAttribute('aria-pressed',mod==='kalkan');$('ekB').style.background=mod==='eklenen'?'':'#e8eff4';$('ciB').style.background=mod==='kalkan'?'':'#e8eff4';
+ $('deg').innerHTML=G?tablo([['Ad'],['Tür'],['Yer']],G[mod].slice(0,300).map(y=>[e(y[0]),TUR[y[1]]||y[1],`<a href="${harita(y[2],y[3])}" target=_blank rel=noreferrer>Göster</a>`])):'<p>İlk karşılaştırma bir sonraki güncellemede görünecek.</p>';
+ $('degN').textContent=G?`${ts(G.zaman)} güncellemesi. İlk 300 kayıt listelenir.`:''; };
+$('ekB').onclick=()=>{mod='eklenen';degYaz()};$('ciB').onclick=()=>{mod='kalkan';degYaz()};
+(async()=>{
+ [D,G]=await Promise.all([J('data-o/durum.json'),J('data-o/degisim.json')]);
+ if(!D){$('ust').innerHTML='<p class="durum">Özet henüz hazır değil</p><p>İlk günlük güncellemeden sonra burada görünür.</p>';$('ust').className='sorun';return}
+ const saat=(Date.now()-Date.parse(D.zaman))/36e5,iyi=saat<30; $('ust').className=iyi?'':'sorun';
+ $('ust').innerHTML=`<p class="durum">${iyi?'Güncelleme çalışıyor':'Güncelleme gecikti'}</p><p>Son güncelleme ${ts(D.zaman)}. Haritada ${say(D.toplam)} kayıt var, ${say(D.zayif)} kesin olmayan kayıt yalnızca aramada çıkıyor. Kaynaklar aynı dükkanı iki kez verebilir, haritada bir kez gösterilir.</p>`;
+ $('kat').innerHTML=tablo([['Tür'],['Kayıt',1]],Object.entries(D.kat).sort((a,b)=>b[1]-a[1]).map(([k,n])=>[TUR[k]||k,say(n)]));
+ const k=D.kaynaklar,bug=new Date().toISOString().slice(0,10),tk=bug>=k.tarifeBeklenen&&k.tarife<k.tarifeBeklenen;
+ $('kaynak').innerHTML=tablo([['Kaynak'],['Ne sıklıkla'],['Son sürüm']],[['OpenStreetMap','Her gün',ts(k.osm)],['Overture Maps','Ayda bir',gn(k.overture.slice(0,10))],['Zincir listeleri','Haftada bir',gn(k.zincir)],['Köprü ve otoyol ücretleri','Tarife değişince',`<span class="${tk?'kotu':'iyi'}">${gn(k.tarife)}${tk?', yeni tarife bekleniyor':''}</span>`],['İSPARK doluluk','Canlı','Haritada açınca'],['Nöbetçi eczane','Canlı','Haritada açınca']]);
+ $('gec').innerHTML=tablo([['Zaman'],['Eklenen',1],['Kalkan',1],['Toplam',1]],D.gecmis.map(g=>[ts(g.zaman),g.eklenen==null?'':say(g.eklenen),g.kalkan==null?'':say(g.kalkan),say(g.toplam)]));
+ $('zin').innerHTML=tablo([['Zincir'],['Şube',1]],Object.entries(D.zincirler).sort((a,b)=>b[1][0]-a[1][0]).map(([a,v])=>[e(zad(a)),say(v[0])]));
+ degYaz();
+})();
+$('tara').onclick=()=>{ const B=$('bolge'),r=+$('cap').value; B.innerHTML='<p>Konumun aranıyor…</p>';
+ navigator.geolocation.getCurrentPosition(async p=>{ const la=p.coords.latitude,lo=p.coords.longitude,K=.04; B.innerHTML='<p>Taranıyor…</p>';
+  const [di,dk]=await Promise.all([J('data-o/dizin.json'),J('data/dizin.json')]); if(!di||!dk){B.innerHTML='<p>Veri yüklenemedi, sayfayı yenile.</p>';return}
+  const is=[],kr=[],dy=r/111200,dx=dy/Math.cos(la*Math.PI/180); for(let y=Math.floor((la-dy)/K);y<=Math.floor((la+dy)/K);y++)for(let x=Math.floor((lo-dx)/K);x<=Math.floor((lo+dx)/K);x++){const a=y+'_'+x,n=di.karolar[a];kr.push(a);if(Array.isArray(n))for(let i=0;i<4;i++)is.push(`data-o/${di.klasor}/${a}_${i}.json`);else if(n)is.push(`data-o/${di.klasor}/${a}.json`);if(dk.karolar[a])is.push(`data/k/${a}.json`)}
+  const [l,o]=await Promise.all([Promise.all(is.map(J)),J('https://buralarda-ortak.bilgin88ster.workers.dev/alan?k='+kr.slice(0,60).join(','))]);
+  const s={},gor={}; for(const y of [...l.flatMap(x=>x||[]),...(o?.yerler||[])]){ if(y.kat==='sokak'||uz(la,lo,y.lat,y.lon)>r)continue; const ad=(y.ad||'').toLocaleLowerCase('tr').replace(/[^\p{L}\p{N}]/gu,'').replace(/(market|marketi|eczanesi|eczane|kuaför|kuaförü|cafe|kafe)$/,''),g=gor[y.kat+ad]??=[]; if(g.some(z=>uz(z[0],z[1],y.lat,y.lon)<100))continue; g.push([y.lat,y.lon]); const t=s[y.kat]??=[0,0,0]; t[0]++; if(y.saat)t[1]++; if((y.g!==undefined&&y.g<60)||y.listedeYok)t[2]++; }
+  const bild=Object.values(o?.bildirim||{}).filter(b=>b[0]).length;
+  B.innerHTML=tablo([['Tür'],['Yer',1],['Saati bilinen',1],['Doğrulanmamış',1]],Object.keys(TUR).map(k=>[TUR[k],s[k]?say(s[k][0]):'<span class=kotu>Yok</span>',s[k]?say(s[k][1]):'',s[k]?say(s[k][2]):'']))+`<p style="margin-top:12px">Bu çevrede kullanıcıların eklediği ${say((o?.yerler||[]).length)} yer ve ${say(bild)} “kapanmış” bildirimi var. Görmediğin bir dükkanı haritada “Eksik yer ekle” ile ekleyebilirsin.</p>`;
+ },()=>{B.innerHTML='<p>Konum alınamadı. Tarayıcının konum iznini açıp yeniden dene.</p>'},{enableHighAccuracy:true,timeout:25000,maximumAge:60000}); };
+</script></body></html>

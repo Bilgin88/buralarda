@@ -149,6 +149,17 @@ ul, ol { list-style: none; }
 .konum-pin { width: 22px; height: 22px; border-radius: 50%; background: #1f6feb; border: 4px solid #fff; box-shadow: 0 0 0 13px rgba(31, 111, 235, .22), 0 2px 6px rgba(16, 35, 63, .4); }
 .araba-pin { padding: 8px 14px; border-radius: 18px; background: #1f6feb; color: #fff; font-weight: 700; font-size: 14px; box-shadow: 0 5px 14px rgba(16, 35, 63, .35); }
 
+.gecit-pin { min-height: 34px; padding: 4px 11px; border-radius: 17px; border: 2px solid #fff; background: #b4480a; color: #fff; font: 700 14px Figtree, sans-serif; white-space: nowrap; box-shadow: 0 2px 8px #10233f4d; cursor: pointer; }
+.gecit-pin.secili { background: var(--lacivert, #10233f); }
+.yol-ucret { display: flex; flex-direction: column; margin: 4px 0 8px; }
+.yol-ucret b { font-size: 34px; line-height: 1.15; }
+.yol-ucret span { font-size: 14px; color: var(--gri); }
+.yol-tablo { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+.yol-tablo th { text-align: left; font-weight: 500; padding: 9px 8px; }
+.yol-tablo td { text-align: right; font-weight: 700; padding: 9px 8px; white-space: nowrap; }
+.yol-tablo tr + tr > * { border-top: 1px solid #10233f1a; }
+.yol-tablo .secili > * { background: #fff0c2; }
+.yol-uyari { padding: 10px 14px; border-radius: 14px; background: #ffe3d1; font-size: 14px; }
 .tavsiye { display: flex; align-items: center; gap: 12px; }
 .tavsiye button { flex: none; min-height: 48px; padding: 0 18px; border-radius: 24px; background: #fff0c2; font-weight: 700; font-size: 15px; }
 .tavsiye button[aria-pressed=true] { background: var(--sari); }

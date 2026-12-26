@@ -8,6 +8,7 @@ import { sokakEkle } from './sokak';
 import { DURUM_RENK, baloncukAdi, baloncukCiz } from './baloncuk';
 import type { Kutu, Nokta, Yer } from './veri';
 import type { SaatBilgisi } from './saat';
+import { TUR_RENK, type Cizgi } from './Yollar';
 
 setWorkerUrl(isciAdres);
 
@@ -33,6 +34,11 @@ interface Ozellik {
   sigdir: string;
   gece: boolean;
   onSec: (id: string) => void;
+  /** Ücretli otoyol çizgileri ve köprü, tünel etiketleri */
+  yollar: Cizgi[];
+  gecitler: { id: string; ad: string; fiyat: string; lat: number; lon: number }[];
+  yolSecili: string | null;
+  onYol: (id: string) => void;
   onHareket: (g: Gorunum) => void;
 }
 
@@ -109,6 +115,16 @@ export function Harita(o: Ozellik) {
       };
       m.on('style.load', () => {
         m!.addSource('yerler', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, cluster: true, clusterMaxZoom: 14, clusterRadius: 60 });
+        m!.addSource('otoyol', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+        const kalin = (a: number, b: number, c: number) => ['interpolate', ['linear'], ['zoom'], 5, a, 10, b, 16, c] as any;
+        m!.addLayer({ id: 'otoyol-kenar', type: 'line', source: 'otoyol', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': kalin(3, 6, 13), 'line-opacity': 0.8 } });
+        m!.addLayer({ id: 'otoyol', type: 'line', source: 'otoyol', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': TUR_RENK.otoyol, 'line-width': kalin(1.6, 3.5, 8), 'line-opacity': 0.85 } });
+        m!.addLayer({ id: 'otoyol-dokun', type: 'line', source: 'otoyol', paint: { 'line-color': '#000', 'line-width': 24, 'line-opacity': 0 } });
+        m!.addLayer({
+          id: 'otoyol-yazi', type: 'symbol', source: 'otoyol', minzoom: 9,
+          layout: { 'symbol-placement': 'line', 'symbol-spacing': 320, 'text-field': 'Ücretli', 'text-font': [saglayici.current ? 'noto_sans_bold' : 'Noto Sans Bold'], 'text-size': 13 },
+          paint: { 'text-color': '#7A2E00', 'text-halo-color': '#fff', 'text-halo-width': 2 }
+        });
         m!.addLayer({
           id: 'kume', type: 'circle', source: 'yerler', filter: ['has', 'point_count'],
           paint: { 'circle-color': '#10233F', 'circle-radius': ['step', ['get', 'point_count'], 18, 50, 24, 300, 31], 'circle-stroke-width': 3, 'circle-stroke-color': '#FFCB3D' }
@@ -152,6 +168,13 @@ export function Harita(o: Ozellik) {
       m.on('moveend', bildir);
       m.on('dragstart', (e) => { if ((e as { originalEvent?: Event }).originalEvent) son.current.onSurukle(); });
       m.on('click', (e) => { if (son.current.isaret) son.current.onIsaret({ lat: e.lngLat.lat, lon: e.lngLat.lng }); });
+      m.on('click', 'otoyol-dokun', (e) => {
+        // Yolun üstündeki dükkana dokunulduysa dükkan açılır.
+        if (son.current.isaret || m!.queryRenderedFeatures(e.point, { layers: ['nokta', 'baloncuk', 'baloncuk2', 'kume'] }).length) return;
+        const f = e.features?.[0]; if (f) son.current.onYol(String(f.properties.k));
+      });
+      m.on('mouseenter', 'otoyol-dokun', () => { m!.getCanvas().style.cursor = 'pointer'; });
+      m.on('mouseleave', 'otoyol-dokun', () => { m!.getCanvas().style.cursor = ''; });
       for (const k of ['nokta', 'baloncuk', 'baloncuk2']) m.on('click', k, (e) => { const f = e.features?.[0]; if (f) son.current.onSec(String(f.properties.id)); });
       m.on('click', 'kume', async (e) => {
         const f = e.features?.[0];
@@ -200,6 +223,32 @@ export function Harita(o: Ozellik) {
       }))
     });
   }, [o.yerler, o.secili?.y.id, hazir]);
+
+  useEffect(() => {
+    const g = hazir ? harita.current?.getSource('otoyol') as GeoJSONSource | undefined : undefined;
+    g?.setData({ type: 'FeatureCollection', features: o.yollar.map((y) => ({ type: 'Feature', geometry: { type: 'MultiLineString', coordinates: y.c }, properties: { k: y.k } })) });
+  }, [o.yollar, hazir]);
+
+  useEffect(() => {
+    const m = harita.current;
+    if (!m || !hazir || !m.getLayer('otoyol')) return;
+    m.setPaintProperty('otoyol', 'line-color', ['case', ['==', ['get', 'k'], o.yolSecili || ''], '#10233F', TUR_RENK.otoyol]);
+  }, [o.yolSecili, hazir]);
+
+  useEffect(() => {
+    const m = harita.current;
+    if (!m || !hazir) return;
+    const liste = o.gecitler.map((g) => {
+      const e = el('gecit-pin' + (g.id === o.yolSecili ? ' secili' : ''), `${g.ad}, geçiş ücreti ${g.fiyat}`);
+      e.textContent = g.fiyat;
+      e.addEventListener('click', (ev) => { ev.stopPropagation(); son.current.onYol(g.id); });
+      return new Marker({ element: e, anchor: 'center' }).setLngLat([g.lon, g.lat]).addTo(m);
+    });
+    // Uzaktan bakınca etiketler üst üste binmesin.
+    const goster = () => liste.forEach((x) => { x.getElement().style.display = m.getZoom() < 8.5 ? 'none' : ''; });
+    goster(); m.on('zoom', goster);
+    return () => { m.off('zoom', goster); liste.forEach((x) => x.remove()); };
+  }, [o.gecitler, o.yolSecili, hazir]);
 
   useEffect(() => {
     const m = harita.current;

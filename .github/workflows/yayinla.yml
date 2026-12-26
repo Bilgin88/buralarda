@@ -52,6 +52,14 @@ jobs:
       - run: npm run veri:turkiye || test -f public/data/dizin.json || node scripts/veri-cek.mjs
         continue-on-error: true
         timeout-minutes: 40
+      # Yönetim sayfasının (yonetim.html) gösterdiği günlük özet: kaç yer var, ne eklendi, ne kalktı.
+      - uses: actions/cache@v6
+        with:
+          path: .onceki
+          key: onceki-${{ github.run_id }}
+          restore-keys: onceki-
+      - run: node scripts/durum.mjs
+        continue-on-error: true
       - run: npm test
       - run: npm run build
         env:

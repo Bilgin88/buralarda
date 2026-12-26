@@ -99,7 +99,7 @@ async function hazirla(kutu, tum) {
   await yaz(hedef, 'zincir.json', zincir);
   await yaz(hedef, 'dizin.yeni', dizin);
   await rename(new URL('dizin.yeni', hedef), new URL('dizin.json', hedef));
-  for (const a of await readdir(hedef)) if (a !== klasor && a !== 'dizin.json' && a !== 'zincir.json') await rm(new URL(a, hedef), { recursive: true, force: true }).catch(() => {});
+  for (const a of await readdir(hedef)) if (a !== klasor && a !== 'dizin.json' && a !== 'zincir.json' && a !== 'durum.json' && a !== 'degisim.json') await rm(new URL(a, hedef), { recursive: true, force: true }).catch(() => {});
   console.log(`${tum ? 'Türkiye' : 'İstanbul'}: ${toplam} işletme hazır (${ham} kayıttan), ayrıca ${zayifToplam} doğrulanmamış kayıt yalnızca aramada. Resmî listesi olan zincirlerde ${tekrar} tekrar atıldı, ${listedeYok} kayıt listede yok.`);
 }
 if (!eski && !process.env.CI) await hazirla(ISTANBUL, false); // ilk açılışta önce İstanbul hemen görünsün
