@@ -49,10 +49,15 @@ const DUKKAN: Record<string, string> = {
   tailor: 'Terzi', dry_cleaning: 'Kuru temizleme', laundry: 'Çamaşırhane', pet: 'Petshop', cosmetics: 'Kozmetik',
   sports: 'Spor', bicycle: 'Bisikletçi', car_repair: 'Oto tamir', kiosk: 'Büfe', tobacco: 'Tekel', alcohol: 'Tekel',
   pastry: 'Pastane', confectionery: 'Şekerlemeci', chocolate: 'Çikolatacı', bakery: 'Fırın', coffee: 'Kahveci',
+  cigkofte: 'Çiğ köfteci', doner: 'Dönerci', kebab: 'Kebapçı', pide: 'Pideci', lahmacun: 'Lahmacuncu', kofte: 'Köfteci', soup: 'Çorbacı', chicken: 'Tavukçu',
+  fish: 'Balıkçı lokantası', kokorec: 'Kokoreççi', tantuni: 'Tantunici', burger: 'Burgerci', pizza: 'Pizzacı', kumpir: 'Kumpirci', manti: 'Mantıcı', borek: 'Börekçi', local: 'Ev yemekleri',
   department_store: 'Büyük mağaza', copyshop: 'Fotokopici', travel_agency: 'Seyahat acentesi', antiques: 'Antikacı',
   second_hand: 'İkinci el', houseware: 'Züccaciye', bag: 'Çanta', computer: 'Bilgisayar', music: 'Müzik', herbalist: 'Aktar'
 };
 export const yerTuru = (kat: Kat, tur?: string) => (tur && DUKKAN[tur]) || KAT[kat].tekil;
+
+/** Restoran seçilince tek dokunuşla daraltan aramalar */
+export const YEMEKLER = ['Çiğ köfte', 'Döner', 'Kebap', 'Pide', 'Lahmacun', 'Köfte', 'Burger', 'Pizza', 'Tavuk', 'Balık', 'Çorba', 'Ev yemekleri'];
 
 /** Aramada kabul edilen gündelik karşılıklar */
 export const ES_ANLAM: Partial<Record<Kat, string>> = {

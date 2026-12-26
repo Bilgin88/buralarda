@@ -6,7 +6,7 @@ import { BOLME, EN_AZ_ARAMA, EN_AZ_GUVEN, ESKI_AY, cevirOv, kacAy, karoNo, yigin
 import { KARO } from '../src/osm.js';
 import { zincirCek, zincirDenetci } from './zincir.mjs';
 
-const BICIM = 4; // çeviri kuralları değişince artırılır
+const BICIM = 5; // çeviri kuralları değişince artırılır
 const S3 = 'https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com/';
 const hedef = new URL('../public/data-o/', import.meta.url);
 const TURKIYE = [25.6, 35.8, 44.9, 42.2], ISTANBUL = [27.95, 40.79, 29.97, 41.61];

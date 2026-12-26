@@ -281,3 +281,22 @@ describe('zincirlerin resmî listesi ve bildirimler', () => {
   });
   it('kapandı eşiği', () => { expect(herkesIcinKapali('o1', [2, 0])).toBe(false); expect(herkesIcinKapali('o1', [3, 0])).toBe(true); expect(herkesIcinKapali('o1', [4, 2])).toBe(false); expect(herkesIcinKapali('u1', [2, 0])).toBe(true); expect(herkesIcinKapali('o1', undefined)).toBe(false); });
 });
+
+import { adDuzelt, adinaGore, yemekTuru } from '../src/tur.js';
+describe('ada göre tür', () => {
+  const k = (ad: string, kat: string | null, h: string[] = []) => adinaGore(ad, kat, h).kat;
+  it('çiğ köfteci her yazımda bulunur ve adıyla gösterilir', () => {
+    for (const ad of ['Has Çiğköfte Dünyası', 'ÇİĞ KÖFTECİ ÖMER', 'Komagene']) { expect(k(ad, 'kafe', ['food_and_drink', 'cafe'])).toBe('restoran'); expect(yemekTuru(ad)).toBe('cigkofte'); }
+    const y = (id: string, ad: string, tur: string) => ({ id, ad, kat: 'restoran', tur, lat: 41, lon: 29 }) as TamYer, l = [y('1', 'Komagene', 'cigkofte'), y('2', 'Köfteci Ali', 'kofte')];
+    expect(aramaSuz(l, (x) => x, kelimeler('çiğ köfte')).map((x) => x.id)).toEqual(['1']); expect(aramaSuz(l, (x) => x, kelimeler('köfte')).map((x) => x.id)).toEqual(['2']);
+  });
+  it('eczane', () => {
+    expect(k('Şifa Eczanesi', null, ['health_care', 'doctors_office'])).toBe('eczane'); expect(k('Merkez Aile Sağlığı', 'eczane')).toBeNull(); expect(k('Kardelen Medikal', 'eczane')).toBe('magaza'); expect(k('Eczane Durağı', null)).toBeNull();
+    expect(adDuzelt('Karakaş Pharmacy')).toBe('Karakaş Eczanesi');
+  });
+  it('fırın, pastane, kasap, manav, market, kuaför', () => {
+    expect(k('Halk Ekmek Fırını', null, ['shopping'])).toBe('firin'); expect(k('Divan Pastanesi', 'firin')).toBe('tatli'); expect(k('Köşe Kasap', 'restoran')).toBe('market'); expect(k('Kasap Döner', 'restoran')).toBe('restoran');
+    expect(k('Manavgat Kebap', 'restoran')).toBe('restoran'); expect(k('Elektro Market', 'magaza')).toBe('magaza'); expect(k('Yıldız Kuaför', null, ['lifestyle_services', 'spa'])).toBe('kuafor'); expect(k('Pastane Sokak Parkı', null, ['sports_and_recreation', 'park'])).toBeNull();
+    expect(kategoriOv(['travel_and_transportation', 'fueling_station'])).toBe('yakit');
+  });
+});

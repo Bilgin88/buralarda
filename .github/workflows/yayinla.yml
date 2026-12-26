@@ -3,7 +3,12 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '17 2 * * *' # her gün 05.17 (Türkiye): dükkan verisi yenilenir
+    # GitHub zamanlı işleri geciktirebilir ya da atlayabilir; bu yüzden günde dört kez denenir.
+    # Veri 12 saatten yeniyse yeniden indirilmez, iş kısa sürer.
+    - cron: '17 2 * * *' # 05.17 (Türkiye)
+    - cron: '43 6 * * *' # 09.43
+    - cron: '11 12 * * *' # 15.11
+    - cron: '37 18 * * *' # 21.37
   workflow_dispatch:
 permissions:
   contents: read

@@ -11,6 +11,7 @@ import type { SaatBilgisi } from './saat';
 
 setWorkerUrl(isciAdres);
 
+import { YARIM } from './Sayfa';
 export interface Gorunum { kutu: Kutu; merkez: Nokta; zoom: number; elle: boolean }
 export interface Numara extends Nokta { id: string; no: string; etiket: string; renk: string; yazi: string; sadeceNo?: boolean }
 export interface Hedef extends Nokta { zoom?: number; sira: number }
@@ -24,6 +25,10 @@ interface Ozellik {
   /** Yeni yer eklerken sürüklenebilen iğne */
   isaret: Nokta | null;
   onIsaret: (n: Nokta) => void;
+  /** Kişi haritayı parmağıyla sürüklemeye başladı */
+  onSurukle: () => void;
+  /** Kadraja kişinin kendi konumu da girsin mi? */
+  konumluKadraj: boolean;
   /** Değiştiğinde numaralı yerlerin tümü ekrana sığdırılır. */
   sigdir: string;
   gece: boolean;
@@ -143,6 +148,7 @@ export function Harita(o: Ozellik) {
       });
       m.on('load', () => bildir());
       m.on('moveend', bildir);
+      m.on('dragstart', (e) => { if ((e as { originalEvent?: Event }).originalEvent) son.current.onSurukle(); });
       m.on('click', (e) => { if (son.current.isaret) son.current.onIsaret({ lat: e.lngLat.lat, lon: e.lngLat.lng }); });
       for (const k of ['nokta', 'baloncuk', 'baloncuk2']) m.on('click', k, (e) => { const f = e.features?.[0]; if (f) son.current.onSec(String(f.properties.id)); });
       m.on('click', 'kume', async (e) => {
@@ -223,14 +229,13 @@ export function Harita(o: Ozellik) {
   useEffect(() => {
     const m = harita.current;
     if (!m || !hazir || !o.sigdir) return;
-    const aramada = o.sigdir.startsWith('yakin|ara');
-    // Aramada en yakın 8 sonuç kadraja alınır; uzaktakiler haritayı fazla küçültmesin.
-    const l = [...(aramada ? son.current.numaralar.slice(0, 8) : son.current.numaralar), ...(son.current.konum ? [son.current.konum] : [])];
+    // En yakındakiler kadraja alınır; uzaktakiler haritayı küçültüp iğneleri üst üste bindirmesin.
+    const l = [...son.current.numaralar.slice(0, o.sigdir.startsWith('favori') ? undefined : o.sigdir.startsWith('park') ? 5 : 8), ...(son.current.konum && son.current.konumluKadraj ? [son.current.konum] : [])];
     if (l.length < 2) return;
     const lon = l.map((n) => n.lon), lat = l.map((n) => n.lat), dar = window.innerWidth < 860;
     m.fitBounds([[Math.min(...lon), Math.min(...lat)], [Math.max(...lon), Math.max(...lat)]], {
-      padding: dar && aramada ? { top: 100 + window.innerHeight * 0.44, bottom: 60, left: 45, right: 45 } : dar ? { top: 170, bottom: window.innerHeight * 0.56 + 20, left: 45, right: 45 } : { top: 130, bottom: 60, left: 430, right: 470 },
-      maxZoom: 18.5, pitch: 35, bearing: m.getBearing(), duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 900
+      padding: dar ? { top: 175, bottom: window.innerHeight * YARIM + 28, left: 40, right: 40 } : { top: 130, bottom: 60, left: 430, right: 470 },
+      maxZoom: 17.5, pitch: 35, bearing: m.getBearing(), duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 900
     });
   }, [o.sigdir, hazir]);
 
@@ -267,7 +272,7 @@ export function Harita(o: Ozellik) {
     const secenek = {
       center: [o.hedef.lon, o.hedef.lat] as [number, number], zoom: o.hedef.zoom ?? Math.max(m.getZoom(), 16),
       // Sabit "padding" haritada kalıcı olur; kayma payı yalnızca bu hareket için geçerlidir.
-      offset: [0, dar ? -window.innerHeight * 0.18 : 0] as [number, number]
+      offset: [0, dar ? -(window.innerHeight * YARIM - 130) / 2 : 0] as [number, number]
     };
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) m.jumpTo(secenek);
     else m.flyTo({ ...secenek, duration: 1100 });

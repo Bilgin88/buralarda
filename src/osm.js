@@ -1,4 +1,5 @@
 // OpenStreetMap (Overpass) verisini uygulamanın kullandığı sade biçime çevirir.
+import { yemekTuru } from './tur.js';
 // Hem tarayıcı hem scripts/veri-cek.mjs bu dosyayı kullanır.
 
 export const OVERPASS = [
@@ -14,7 +15,7 @@ export const ISTANBUL = [1020, 699, 1035, 749];
 /** Tek sorguda indirilen karo sayısı: [enlem, boylam] */
 export const BLOK = [3, 5];
 /** Veri biçimi değişince artırılır; eski dosyalar yeniden indirilir. */
-export const SURUM = 4;
+export const SURUM = 5;
 
 export const AMENITY =
   'restaurant|fast_food|food_court|cafe|ice_cream|pharmacy|fuel|toilets|charging_station|parking';
@@ -76,11 +77,12 @@ export function cevir(elements) {
     const lat = e.lat ?? e.center?.lat;
     const lon = e.lon ?? e.center?.lon;
     if (lat == null || lon == null) continue;
-    const kat = kategori(t);
+    let kat = kategori(t);
     if (!kat) continue;
     if (/^(private|no)$/.test(t.access || '')) continue;
     const ad = t['name:tr'] || t.name || t.brand || ADSIZ[kat];
     if (!ad) continue;
+    if (kat === 'kafe' && yemekTuru(ad) === 'cigkofte') kat = 'restoran';
     const id = e.type[0] + e.id;
     if (gorulen.has(id)) continue;
     gorulen.add(id);
@@ -92,7 +94,7 @@ export function cevir(elements) {
     ekle('web', t.website || t['contact:website']);
     ekle('adres', [t['addr:street'], t['addr:housenumber']].filter(Boolean).join(' No: '));
     ekle('mutfak', t.cuisine);
-    ekle('tur', t.shop);
+    ekle('tur', t.shop || (kat === 'restoran' && yemekTuru(ad)));
     ekle('beri', t.start_date);
     ekle('disari', t.outdoor_seating);
     ekle('iceri', t.indoor_seating);

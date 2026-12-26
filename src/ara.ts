@@ -50,6 +50,8 @@ export function aramaPuani(y: Yer, aranan: string[], esnek = false): number | nu
 /** Aynı aramada uygun yerler; tam eşleşen hiç yoksa bir harflik yazım yanlışı hoş görülür. */
 export function aramaSuz<T>(liste: T[], yer: (t: T) => Yer, aranan: string[]): T[] {
   if (!aranan.length) return liste;
+  // "Köfte" arayan ızgara köfte arıyordur; çiğ köfteciler ayrı aranır.
+  if (aranan.some((k) => k.startsWith('kofte')) && !aranan.some((k) => k.startsWith('cig'))) liste = liste.filter((t) => yer(t).tur !== 'cigkofte');
   const tam = liste.filter((t) => aramaPuani(yer(t), aranan) !== null);
   return tam.length ? tam : liste.filter((t) => aramaPuani(yer(t), aranan, true) !== null);
 }

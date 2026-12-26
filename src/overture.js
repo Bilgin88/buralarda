@@ -1,5 +1,6 @@
 // Overture Maps yer kayıtlarını (Meta, Microsoft, Foursquare ve başkaları) uygulamanın biçimine çevirir.
 import { KARO } from './osm.js';
+import { adDuzelt, adinaGore, yemekTuru } from './tur.js';
 
 /** 0,6 altı "Doğrulanmadı" diye gösterilir; bu puanın altındakiler haritada hiç durmaz. */
 export const EN_AZ_GUVEN = 0.5;
@@ -48,7 +49,7 @@ export function kategoriOv(h, ad = '') {
   }
   if (ust === 'lifestyle_services') return var_('hair_salon', 'barber', 'beauty_salon', 'nail_salon') ? 'kuafor' : null;
   if (ust === 'travel_and_transportation') {
-    if (var_('gas_station')) return 'yakit';
+    if (var_('gas_station', 'fueling_station')) return 'yakit';
     if (/ev_charging|charging_station/.test(son)) return 'sarj';
     if (/^parking|parking_(lot|garage)/.test(son)) return 'otopark';
     if (/automotive_repair|tire_dealer|car_wash/.test(h.join(' '))) return 'magaza';
@@ -66,16 +67,16 @@ export function cevirOv(r, enAz = EN_AZ_GUVEN) {
   if (r.addresses?.[0]?.country && r.addresses[0].country !== 'TR') return null;
   // Bazı zincirlerde ad yerine şube adresi yazar ("Sevenler Cad Sancaktepe"); marka adı kullanılır.
   const kaynak = r.sources?.[0] || {}, marka = r.brand?.names?.primary;
-  const ad = (kaynak.dataset === 'AllThePlaces' && marka ? marka : r.names?.primary || '').replace(/\s+/g, ' ').trim();
+  const ad = adDuzelt(kaynak.dataset === 'AllThePlaces' && marka ? marka : r.names?.primary || '').replace(/\s+/g, ' ').trim();
   if (ad.length < 2 || ad.length > 70 || !/\p{L}/u.test(ad)) return null;
-  const h = r.taxonomy?.hierarchy || [], kat = kategoriOv(h, ad);
+  const h = r.taxonomy?.hierarchy || [], { kat, tur: adTur } = adinaGore(ad, kategoriOv(h, ad), h);
   if (!kat) return null;
   const son = h.at(-1), p = { id: 'o' + r.id, ad, kat, lat: +((r.bbox.ymin + r.bbox.ymax) / 2).toFixed(5), lon: +((r.bbox.xmin + r.bbox.xmax) / 2).toFixed(5) };
   const ekle = (k, v) => { if (v) p[k] = v; };
   ekle('tel', r.phones?.[0]);
   ekle('web', r.websites?.[0]?.slice(0, 200));
   ekle('adres', r.addresses?.[0]?.freeform?.replace(/\s+/g, ' ').trim().slice(0, 120));
-  ekle('tur', TUR[son] || (h.includes('clothing_store') ? 'clothes' : /automotive_repair|tire_dealer/.test(h.join(' ')) ? 'car_repair' : undefined));
+  ekle('tur', adTur || (kat === 'restoran' && yemekTuru(ad)) || TUR[son] || (h.includes('clothing_store') ? 'clothes' : /automotive_repair|tire_dealer/.test(h.join(' ')) ? 'car_repair' : undefined));
   if (kat === 'restoran' || kat === 'tatli') ekle('mutfak', MUTFAK.find(([d]) => d.test(son))?.[1]);
   p.g = Math.round(r.confidence * 100);
   const z = kaynak.update_time ? new Date(kaynak.update_time) : null;
