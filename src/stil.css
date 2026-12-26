@@ -154,7 +154,7 @@ ul, ol { list-style: none; }
 .yol-ucret { display: flex; flex-direction: column; margin: 4px 0 8px; }
 .yol-ucret b { font-size: 34px; line-height: 1.15; }
 .yol-ucret span { font-size: 14px; color: var(--gri); }
-.yol-tablo { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+.yol-tablo { width: calc(100% - 12px); border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
 .yol-tablo th { text-align: left; font-weight: 500; padding: 9px 8px; }
 .yol-tablo td { text-align: right; font-weight: 700; padding: 9px 8px; white-space: nowrap; }
 .yol-tablo tr + tr > * { border-top: 1px solid #10233f1a; }

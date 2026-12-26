@@ -517,7 +517,7 @@ export function App() {
   const seciliId = secili?.y.id;
   const haritaNumaralari = useMemo(() => (seciliId ? numaralar.filter((n) => n.id !== seciliId) : numaralar), [numaralar, seciliId]);
   // Yıldızlı yer kendi iğnesiyle durur, balonu ikinci kez çizilmez.
-  const haritaYerleri = useMemo(() => (mod === 'harita' && favoriler.size ? gosterilen.filter((k) => !favoriler.has(k.y.id)) : mod === 'harita' || mod === 'ekle' || mod === 'yol' ? gosterilen : BOS), [mod, gosterilen, favoriler]);
+  const haritaYerleri = useMemo(() => (mod === 'harita' && favoriler.size ? gosterilen.filter((k) => !favoriler.has(k.y.id)) : mod === 'harita' || mod === 'ekle' ? gosterilen : BOS), [mod, gosterilen, favoriler]);
   // Kişi haritayı kendisi kaydırdıysa kadraj ona bırakılır.
   const sonKadraj = useRef('');
   const kadraj = mod === 'harita' || mod === 'ekle' || mod === 'yol' || !numaralar.length ? '' : [mod === 'favori' ? 'favori' + favori.length : mod, mod === 'park' ? parkSekme : aramaVar ? `ara${aranan.trim()}${aramaTur.durum === 'suruyor' ? '' : aramaTur.no}` : kat + begenilen, kadrajNo].join('|');
