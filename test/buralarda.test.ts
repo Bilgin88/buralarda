@@ -356,3 +356,13 @@ describe('ücretli yollar', () => {
     expect(f.eklenen.map((y: any) => y[0])).toEqual(['Y']); expect(f.kalkan.map((y: any) => y[0])).toEqual(['X']);
   });
 });
+
+it('A101 şubesi adresiyle değil adıyla görünür; ilgisiz firma yemek yeri sayılmaz', () => {
+  const f = (p: any) => ({ id: 'x1', geometry: { type: 'Point', coordinates: [29.23, 41] }, properties: { shop: 'supermarket', ref: '1', ...p } });
+  expect(subeCevir('a101_tr', [f({ name: 'Halife Sancaktepe İstanbul', brand: 'A101' })], '2026-12')[0]).toMatchObject({ ad: 'A101', adres: 'Halife Sancaktepe İstanbul' });
+  expect(subeCevir('sok_tr', [f({ name: 'Şok Mini', brand: 'Şok' })], '2026-12')[0].ad).toBe('Şok Mini');
+  expect(adinaGore('Vg keleş ısıtma ve soğutma', 'restoran', ['food_and_drink', 'restaurant']).kat).toBeNull();
+  expect(adinaGore('Yapı Kebap', 'restoran', ['food_and_drink', 'restaurant']).kat).toBe('restoran');
+  expect(adinaGore('Eşarj Charging Station', 'yakit', ['travel_and_transportation', 'fueling_station']).kat).toBe('sarj');
+  expect(adinaGore('Gözde Kebap', 'tatli', ['food_and_drink', 'dessert_shop']).kat).toBe('restoran');
+});

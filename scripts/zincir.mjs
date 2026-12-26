@@ -16,7 +16,7 @@ const YEREL = {
   hakmar: { ad: /^hakmar\b/, kesin: /^hakmar e(x|k|ks)pres/, m: 100 },
   ozkuruslar: { ad: /\boz ?kuruslar\b/, m: 400 }
 };
-const YEREL_BICIM = 1;
+const YEREL_BICIM = 2;
 const KOK = 'https://alltheplaces-data.openaddresses.io/runs/';
 /** Migros listesinde cumartesi satırı toplayıcıda düşüyor ("Mo-Fr,Su"); düz saatlerde her gün aynıdır, karışık olanlar güvenilmez. */
 export function saatDuzelt(kaynak, s) {
@@ -24,11 +24,15 @@ export function saatDuzelt(kaynak, s) {
   const m = /^Mo-Fr,Su (\d\d:\d\d-\d\d:\d\d)$/.exec(s.trim());
   return m ? 'Mo-Su ' + m[1] : /\bSa\b|Mo-Su/.test(s) ? s : undefined;
 }
+const oz = (a) => duzle(a).replace(/[^a-z0-9]/g, '');
 export function subeCevir(kaynak, ozellikler, ay) {
   const l = [];
   for (const f of ozellikler) {
     const t = { ...f.properties }, k = f.geometry?.type === 'Point' ? f.geometry.coordinates : null;
     if (!k || t.end_date || (t['addr:country'] && t['addr:country'] !== 'TR') || k[1] < 35.8 || k[1] > 42.2 || k[0] < 25.6 || k[0] > 44.9) continue;
+    // Bazı listelerde ad yerine şubenin adresi yazar ("Halife Sancaktepe İstanbul" → A101); kişi marka adını arar.
+    if (t.brand && t.name && !oz(t.name).includes(oz(t.brand))) { t.branch = t.name; t.name = t.brand; }
+    if (t.branch && !t['addr:street'] && !t['addr:street_address'] && !t['addr:full']) t['addr:street'] = t.branch;
     t.opening_hours = saatDuzelt(kaynak, t.opening_hours);
     if (!t['addr:street']) t['addr:street'] = t['addr:street_address'] || t['addr:full'];
     delete t['addr:housenumber'];

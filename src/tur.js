@@ -10,6 +10,8 @@ const YEMEK = [
 export const yemekTuru = (ad) => { const a = duzle(ad); return YEMEK.find(([r]) => r.test(a))?.[1]; };
 
 const YEMEKCI = /kebap|kebab|doner|lahmacun|\bpide|kokorec|tantuni|\bcorba|lokanta|restoran|restaurant|cig ?kofte|komagene|izgara|steak|ocakbasi|\bkofte/;
+/** Yemek yeri diye verilmiş ama adı başka iş söyleyen firmalar ("X Isıtma ve Soğutma" → restoran) */
+const YEMEK_DEGIL = /\b(isitma|sogutma|klima|kombi|tesisat|insaat|yapi|mobilya|aksesuar|tekstil|konfeksiyon|elektrik|elektronik|emlak|gayrimenkul|sigorta|bardak|bardaklari|ambalaj|matbaa|reklam|otomotiv|oto|lojistik|nakliyat|muhendislik|makine|makina|teknik|holding|duragi|okulu|dernegi|kirala)\b/;
 const KAFE = /\b(cafe|kafe|coffee|kiraathane(si)?|kahve(si|ci|cisi|evi)?|cay (evi|bahcesi|ocagi))\b/;
 /** Bu üst sınıflarda ad yanıltır: "Fırın Mahallesi Okulu", "Pastane Sokağı Parkı", "Kasaplar Camii" */
 const BASKA = new Set(['education', 'lodging', 'geographic_entities', 'community_and_government', 'cultural_and_historic', 'health_care', 'sports_and_recreation']);
@@ -27,6 +29,10 @@ export function adinaGore(ad, kat, h = []) {
   if (kat === null && BASKA.has(ust)) return { kat };
   const yemekci = var_(YEMEKCI), kafe = var_(KAFE);
   if (var_(/cig ?kofte|komagene/)) return { kat: 'restoran' };
+  if (['restoran', 'kafe', 'tatli', 'firin'].includes(kat) && !yemekci && !kafe && var_(YEMEK_DEGIL)) return { kat: null };
+  if (kat === 'market' && var_(/\b(insaat|tesisat|kombi|klima|mobilya|mimarlik)\b/)) return { kat: null };
+  if (kat === 'yakit' && var_(/\b(sarj|esarj|charging|zes|trugo)\b/)) return { kat: 'sarj' };
+  if (kat === 'tatli' && var_(/\b(kebap|kebab|lahmacun|doner|pide)\b/) && !var_(/tatli|kunefe|baklava|pasta/)) return { kat: 'restoran' };
   const yeme = !kat || ['restoran', 'kafe', 'firin', 'tatli', 'market', 'magaza'].includes(kat);
   if (yeme && !yemekci && !kafe) {
     if (var_(/\b(firin|firini|firincilik|firincisi|unlu mamul(ler|leri)?|ekmek(ci|cisi)?|simit(ci|cisi)?)\b/) && !var_(/mobilya|elektrik|servis|makina|makine|endustri|sanayi|boya|oto|sokak|sokagi|duragi/)) return { kat: 'firin', tur: 'bakery' };
